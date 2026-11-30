@@ -148,6 +148,19 @@ const chip =
               <button type="button" data-face-again class="font-semibold text-brand underline">Nova selfie</button>
             </p>
             <p data-face-proto class="mt-1 text-[11px] text-muted"></p>
+
+            <!-- Todas as minhas fotos: um toque coloca todas as encontradas no carrinho -->
+            <div data-mine hidden class="mt-3 flex flex-col gap-3 rounded-xl border border-brand/50 bg-brand/10 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div class="min-w-0">
+                <p data-mine-title class="font-bold text-ink"></p>
+                <p data-mine-price class="text-sm text-ink/85"></p>
+                <p class="mt-0.5 text-[11px] text-muted">Depois é só tirar do carrinho alguma que não seja sua (toque no ✓ da foto).</p>
+              </div>
+              <div class="flex shrink-0 flex-col gap-2 sm:items-end">
+                <button type="button" data-mine-add class="btn btn-primary min-h-11 text-sm">Comprar todas</button>
+                <button type="button" data-mine-checkout hidden class="btn btn-primary min-h-11 text-sm">Finalizar compra</button>
+              </div>
+            </div>
           </div>
 
           <!-- Galeria masonry: colunas preenchidas pela proporção real de cada foto -->
@@ -297,7 +310,7 @@ const chip =
 
 <script>
   import { orderMessage, photoLabel } from '@/lib/events';
-  import { cartSummary, columnsFor, packOffer, relativeHeight, shortestColumn } from '@/lib/gallery';
+  import { allMineOffer, cartSummary, columnsFor, packOffer, relativeHeight, shortestColumn } from '@/lib/gallery';
   import { formatBRL, whatsappLink } from '@/lib/whatsapp';
   import { formatDateBR } from '@/lib/proposal';
   import { encodeVec, mainFace, MIN_SHARPNESS_SELFIE } from '@/lib/faces';
@@ -578,6 +591,7 @@ const chip =
 
   // ───────── Carrinho ─────────
   function renderBar() {
+    renderMine();
     const count = selected.size;
     const open = count > 0 && ev.state !== 'encerrado';
     $('[data-bar]').hidden = !open;
@@ -606,6 +620,37 @@ const chip =
     $('[data-order]').hidden = ev.checkout;
     $('[data-buy]').hidden = !ev.checkout;
   }
+
+  // ───────── Todas as minhas fotos (depois da busca por selfie) ─────────
+  function renderMine() {
+    const box = $('[data-mine]');
+    const found = faceResults ?? [];
+    if (!found.length || ev.state === 'encerrado') return void (box.hidden = true);
+    const mine = new Set(found.map((p) => p.n));
+    const allIn = found.every((p) => selected.has(p.n));
+    const other = [...selected.keys()].filter((n) => !mine.has(n)).length;
+    const o = allMineOffer(found.length, other, ev)!;
+    const n = found.length;
+    box.hidden = false;
+    $('[data-mine-title]').textContent = allIn
+      ? n === 1 ? 'A foto encontrada está no carrinho' : `As ${n} fotos encontradas estão no carrinho`
+      : n === 1 ? 'Comprar a foto encontrada' : `Comprar todas as ${n} fotos encontradas`;
+    $('[data-mine-price]').textContent = allIn
+      ? `Carrinho: ${selected.size} foto${selected.size === 1 ? '' : 's'} · ${formatBRL(cartSummary(selected.size, ev).total)}`
+      : `${n === 1 ? 'Por' : 'Todas por'} ${formatBRL(o.total)}${o.usePack ? ` com o pacote (economia de ${formatBRL(o.savings)})` : ''}` +
+        (other ? ` · com ${other === 1 ? 'a outra foto' : `as outras ${other} fotos`} do carrinho, total de ${formatBRL(o.cartTotal)}` : '');
+    $('[data-mine-add]').textContent = n === 1 ? 'Adicionar ao carrinho' : `Adicionar as ${n} ao carrinho`;
+    $('[data-mine-add]').hidden = allIn;
+    $('[data-mine-checkout]').hidden = !allIn;
+  }
+  $('[data-mine-add]').addEventListener('click', () => {
+    for (const p of faceResults ?? []) selected.set(p.n, p.id);
+    save();
+    root.querySelectorAll<HTMLElement>('[data-grid] li[data-n]').forEach(paintTile);
+    renderBar();
+  });
+  // Mesmo caminho do botão da barra do carrinho (pagamento no site ou pedido pelo WhatsApp).
+  $('[data-mine-checkout]').addEventListener('click', () => (ev.checkout ? $('[data-buy]') : $('[data-order]')).click());
   $('[data-clear]').addEventListener('click', () => {
     if (!confirm('Limpar a seleção?')) return;
     selected.clear(); save(); renderBar();
@@ -725,6 +770,7 @@ const chip =
         ? 'Não encontramos fotos parecidas com a sua selfie. Tente outra selfie (de frente e com boa luz) ou fale comigo no WhatsApp.'
         : 'Não encontramos fotos parecidas com a sua selfie. Tente outra selfie ou veja a galeria completa.';
     $('[data-face-proto]').textContent = `Consentimento registrado (protocolo ${consent}). A selfie não foi enviada nem guardada.`;
+    renderMine();
   }
   function restoreFace() {
     try {
@@ -786,7 +832,7 @@ const chip =
   for (const s of ['[data-face-close]', '[data-face-cancel]', '[data-face-cancel2]']) $(s).addEventListener('click', () => fd.close());
   // Fechar o diálogo (inclusive com Esc) sempre desliga a câmera.
   fd.addEventListener('close', stopCam);
-  $('[data-face-clear]').addEventListener('click', () => { faceResults = null; resetView(); });
+  $('[data-face-clear]').addEventListener('click', () => { faceResults = null; renderMine(); resetView(); });
 
   // ───────── Compra (Mercado Pago) ─────────
   const co = $<HTMLDialogElement>('[data-checkout]');
