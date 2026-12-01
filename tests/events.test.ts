@@ -41,8 +41,9 @@ test('publicState: rascunho oculto, publicado aberto até o fim da venda', () =>
 
 test('selectionPrice usa o pacote quando sai mais barato', () => {
   const e = { price_single: 12.9, price_pack: 119.9 };
-  assert.deepEqual(selectionPrice(0, e), { total: 0, usePack: false, full: 0 });
-  assert.deepEqual(selectionPrice(3, e), { total: 38.7, usePack: false, full: 38.7 });
+  const pick = (p: ReturnType<typeof selectionPrice>) => ({ total: p.total, usePack: p.usePack, full: p.full });
+  assert.deepEqual(pick(selectionPrice(0, e)), { total: 0, usePack: false, full: 0 });
+  assert.deepEqual(pick(selectionPrice(3, e)), { total: 38.7, usePack: false, full: 38.7 });
   assert.equal(selectionPrice(10, e).total, 119.9);
   assert.equal(selectionPrice(10, e).usePack, true);
   assert.equal(selectionPrice(10, { price_single: 12.9, price_pack: 0 }).total, 129);

@@ -16,6 +16,7 @@
 import {
   couponBlocker, couponStatus, customerKeys, normalizeCode, parseCoupon, priceWithCoupon, type Coupon, type CouponInput,
 } from '../src/lib/coupons.ts';
+import type { PriceTier } from '../src/lib/pricing.ts';
 import { newId } from '../src/lib/crm.ts';
 import { store } from '../src/config/store.ts';
 
@@ -151,7 +152,7 @@ export async function couponsAdminApi(req: Request, env: { DB: D1Database }, pat
 
 // ───────── Galeria (prévia) e pedido ─────────
 
-type EventPrice = { id: string; price_single: number; price_pack: number };
+type EventPrice = { id: string; price_single: number; price_pack: number; price_tiers?: PriceTier[] };
 
 /** Valida o cupom para esta compra e calcula o preço. Não reserva nada. */
 export async function evaluateCoupon(db: D1Database, code: string, ev: EventPrice, count: number, email = '', phone = '') {
@@ -161,7 +162,7 @@ export async function evaluateCoupon(db: D1Database, code: string, ev: EventPric
   const u = await usage(db, c.id, keys.email, keys.phone);
   const block = couponBlocker(c, ev.id, u.active, u.customer);
   if (block) return { error: block } as const;
-  const price = priceWithCoupon(count, ev.price_single, ev.price_pack, c);
+  const price = priceWithCoupon(count, ev.price_single, ev.price_pack, c, ev.price_tiers ?? []);
   if (!price.couponApplied) return { error: price.reason || 'Este cupom não se aplica a esta compra.' } as const;
   return { coupon: c, price, keys } as const;
 }

@@ -179,8 +179,21 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
         <label class="block"><span class="text-sm font-medium">Venda aberta por (dias)</span><input name="sale_days" inputmode="numeric" class={field} /></label>
         <label class="block"><span class="text-sm font-medium">Download após compra (dias)</span><input name="download_days" inputmode="numeric" class={field} /></label>
         <p class="text-xs text-muted sm:col-span-4">
-          O cliente paga o menor valor entre "quantidade × avulsa" e o pacote. O prazo de venda conta a partir da primeira publicação.
+          O cliente paga o menor valor entre "quantidade × preço da foto" (com o desconto progressivo, se houver) e o pacote. O prazo de venda conta a partir da primeira publicação.
         </p>
+      </fieldset>
+
+      <!-- Desconto progressivo: preço por foto menor a partir de N fotos -->
+      <fieldset class="border-t border-line pt-5">
+        <legend class="text-sm font-medium">Desconto progressivo <span class="text-muted">(opcional)</span></legend>
+        <p class="mt-1 text-xs text-muted">O preço da faixa vale para todas as fotos do carrinho. Ex.: a partir de 3 fotos, R$ 9,90 cada. O cliente vê as faixas na galeria e o aviso "adicione mais 1 foto e pague menos".</p>
+        <div data-tier-rows class="mt-3 space-y-2"></div>
+        <button type="button" data-tier-add class="btn btn-outline mt-2 min-h-9 px-3 text-xs">+ Adicionar faixa</button>
+        <p data-tier-error hidden class="mt-2 text-xs text-red-300" role="alert"></p>
+        <div data-tier-sim hidden class="mt-3 rounded-xl border border-line bg-bg-2 p-3 text-xs">
+          <p class="font-semibold text-ink">Quanto o cliente paga</p>
+          <ul data-tier-sim-list class="mt-1 grid gap-x-4 gap-y-0.5 text-muted sm:grid-cols-2"></ul>
+        </div>
       </fieldset>
 
       <label class="flex items-start gap-3 border-t border-line pt-5 text-sm">
@@ -227,6 +240,8 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
   import { photoLabel, publicState, saleEndsAt, type EventPhoto, type EventRecord } from '@/lib/events';
   import { formatDateBR } from '@/lib/proposal';
   import { formatBRL } from '@/lib/whatsapp';
+  import { MAX_TIERS, parseTiers, tiersText, type PriceTier } from '@/lib/pricing';
+  import { selectionPrice as priceOf } from '@/lib/events';
   import { loadWatermarkJob, makeVariants, type WatermarkJob } from '@/lib/watermark';
   import { MODELS, MODEL_IDS, type WatermarkSettings } from '@/lib/watermark-models';
   import { FaceQueue, faceEngine, rebuildPack } from '@/lib/face-index';
@@ -243,7 +258,8 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
   const linkOf = () => `${location.origin}/e/${ev.slug}`;
   const shareMessage = () =>
     [`📸 As fotos do *${ev.name}* já estão no ar!`, '', `Encontre as suas e garanta em alta resolução:`, linkOf(),
-      ev.price_pack > 0 ? `\nFoto avulsa ${formatBRL(ev.price_single)} · todas as suas por ${formatBRL(ev.price_pack)}` : `\nCada foto ${formatBRL(ev.price_single)}`].join('\n');
+      ev.price_pack > 0 ? `\nFoto avulsa ${formatBRL(ev.price_single)} · todas as suas por ${formatBRL(ev.price_pack)}` : `\nCada foto ${formatBRL(ev.price_single)}`,
+      ...(tiersText(ev) ? [`Leve mais, pague menos: ${tiersText(ev)}`] : [])].join('\n');
 
   const renderHead = () => {
     const st = publicState(ev);
@@ -314,7 +330,73 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
     (form.elements.namedItem('face_only') as HTMLInputElement).checked = ev.face_only;
     (form.elements.namedItem('face_search') as HTMLInputElement).checked = ev.face_search === 1;
     $('[data-face-note]').hidden = ev.face_search !== 1;
+    renderTiers(ev.price_tiers ?? []);
   };
+
+  // ───────── Desconto progressivo ─────────
+  const tierRows = $('[data-tier-rows]');
+  const tierField = 'w-24 rounded-xl border border-line bg-bg px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none';
+  function tierRow(t?: PriceTier) {
+    const row = h('div', 'flex flex-wrap items-center gap-2 text-sm');
+    row.dataset.tier = '';
+    row.innerHTML = `<span class="text-muted">A partir de</span>
+      <input data-t-min inputmode="numeric" class="${tierField}" placeholder="3" aria-label="A partir de quantas fotos" />
+      <span class="text-muted">fotos, cada uma por R$</span>
+      <input data-t-price inputmode="decimal" class="${tierField}" placeholder="9,90" aria-label="Preço de cada foto" />
+      <button type="button" data-t-del class="text-xs text-muted underline hover:text-ink">remover</button>`;
+    (row.querySelector('[data-t-min]') as HTMLInputElement).value = t ? String(t.min) : '';
+    (row.querySelector('[data-t-price]') as HTMLInputElement).value = t ? String(t.price).replace('.', ',') : '';
+    row.querySelector('[data-t-del]')!.addEventListener('click', () => { row.remove(); checkTiers(); });
+    return row;
+  }
+  function renderTiers(list: PriceTier[]) {
+    tierRows.replaceChildren(...list.map((t) => tierRow(t)));
+    checkTiers();
+  }
+  const tierInput = () =>
+    [...tierRows.querySelectorAll<HTMLElement>('[data-tier]')].map((r) => ({
+      min: (r.querySelector('[data-t-min]') as HTMLInputElement).value.trim(),
+      price: (r.querySelector('[data-t-price]') as HTMLInputElement).value.trim(),
+    }));
+  const formNum = (n: string) => {
+    const v = (form.elements.namedItem(n) as HTMLInputElement).value.trim();
+    return Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v) || 0;
+  };
+  /** Valida e mostra a simulação. Devolve as faixas válidas ou null. */
+  function checkTiers(): PriceTier[] | null {
+    const single = formNum('price_single') || ev.price_single;
+    const pack = formNum('price_pack');
+    const r = parseTiers(tierInput(), single);
+    $('[data-tier-add]').hidden = tierRows.children.length >= MAX_TIERS;
+    $('[data-tier-error]').hidden = r.ok;
+    if (!r.ok) {
+      $('[data-tier-error]').textContent = r.error;
+      $('[data-tier-sim]').hidden = true;
+      return null;
+    }
+    const e = { price_single: single, price_pack: pack, price_tiers: r.value };
+    const counts = [...new Set([1, 2, ...r.value.flatMap((t) => [t.min - 1, t.min]), 10, 20])].filter((n) => n >= 1).sort((a, b) => a - b);
+    $('[data-tier-sim]').hidden = !r.value.length;
+    $('[data-tier-sim-list]').replaceChildren(
+      ...counts.map((n) => {
+        const p = priceOf(n, e);
+        const how = p.usePack ? 'pacote' : `${formatBRL(p.unit)} cada`;
+        return h('li', '', `${n} foto${n === 1 ? '' : 's'}: ${formatBRL(p.total)} (${how})`);
+      }),
+    );
+    return r.value;
+  }
+  $('[data-tier-add]').addEventListener('click', () => {
+    if (tierRows.children.length >= MAX_TIERS) return;
+    const row = tierRow();
+    tierRows.append(row);
+    (row.querySelector('[data-t-min]') as HTMLInputElement).focus();
+    checkTiers();
+  });
+  form.addEventListener('input', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('[data-tier]') || ['price_single', 'price_pack'].includes(t.getAttribute('name') ?? '')) checkTiers();
+  });
 
   async function save(data: Partial<EventRecord>, msg = 'Dados salvos.') {
     try {
@@ -336,7 +418,9 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
     e.preventDefault();
     const d = Object.fromEntries(new FormData(form)) as Record<string, string>;
     if (d.slug !== ev.slug && ev.published_at && !confirm('Mudar o endereço faz o link já divulgado parar de funcionar. Continuar?')) return;
-    await save({ ...ev, ...d, listed: d.listed === 'on', face_only: d.face_only === 'on', face_search: d.face_search === 'on' || d.face_only === 'on' } as unknown as Partial<EventRecord>);
+    const price_tiers = checkTiers();
+    if (!price_tiers) return toast('Confira o desconto progressivo.', 'error');
+    await save({ ...ev, ...d, price_tiers, listed: d.listed === 'on', face_only: d.face_only === 'on', face_search: d.face_search === 'on' || d.face_only === 'on' } as unknown as Partial<EventRecord>);
     window.dispatchEvent(new Event('venart:faces-changed'));
   });
 

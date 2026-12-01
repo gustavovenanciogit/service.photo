@@ -23,8 +23,9 @@ test('pacote só é econômico quando sai mais barato que as avulsas', () => {
   assert.equal(packOffer(e, 5).badge, false); // evento com 5 fotos: avulsas (64,50) < pacote
   assert.equal(packOffer({ price_single: 12.9, price_pack: 0 }, 100).show, false);
   assert.equal(packOffer({ price_single: 10, price_pack: 100 }, 11).worthFrom, 11); // 10 fotos = 100 (empate, não economiza)
-  assert.deepEqual(cartSummary(2, e), { total: 25.8, usePack: false, savings: 0 });
-  assert.deepEqual(cartSummary(12, e), { total: 119.9, usePack: true, savings: 34.9 });
+  const pick = (s: ReturnType<typeof cartSummary>) => ({ total: s.total, usePack: s.usePack, savings: s.savings });
+  assert.deepEqual(pick(cartSummary(2, e)), { total: 25.8, usePack: false, savings: 0 });
+  assert.deepEqual(pick(cartSummary(12, e)), { total: 119.9, usePack: true, savings: 34.9 });
 });
 
 test('masonry: colunas por tela e distribuição equilibrada', () => {

@@ -10,6 +10,7 @@
  */
 import { slugify } from './site-content.ts';
 import { formatBRL } from './whatsapp.ts';
+import { parseTiers, photosCents, unitCents, type PriceTier, type Priced } from './pricing.ts';
 
 export const EVENT_STATUSES = [
   { id: 'rascunho', label: 'Rascunho' },
@@ -35,6 +36,7 @@ export interface EventRecord {
   cover_photo_id: string;
   price_single: number;
   price_pack: number; // 0 = sem pacote
+  price_tiers: PriceTier[]; // desconto progressivo: preço por foto a partir de N fotos ([] = sem faixas)
   sale_days: number;
   download_days: number;
   status: EventStatus;
@@ -69,7 +71,7 @@ export interface EventPhoto {
 
 export type EventInput = Pick<
   EventRecord,
-  'name' | 'date' | 'location' | 'category' | 'description' | 'price_single' | 'price_pack' | 'sale_days' | 'download_days' | 'status' | 'listed' | 'face_only' | 'face_search' | 'cover_photo_id' | 'watermark_model' | 'cover_position'
+  'name' | 'date' | 'location' | 'category' | 'description' | 'price_single' | 'price_pack' | 'price_tiers' | 'sale_days' | 'download_days' | 'status' | 'listed' | 'face_only' | 'face_search' | 'cover_photo_id' | 'watermark_model' | 'cover_position'
 > & { slug: string };
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -101,6 +103,9 @@ export function parseEvent(input: unknown): Result<EventInput> {
   const rawSlug = str(o.slug, 60);
   const slug = rawSlug ? slugify(rawSlug) : eventSlug(name, date);
   const status = EVENT_STATUSES.some((s) => s.id === o.status) ? (o.status as EventStatus) : 'rascunho';
+  const price_single = num(o.price_single, 0.5, 10_000, EVENT_DEFAULTS.price_single);
+  const tiers = parseTiers(o.price_tiers, price_single);
+  if (!tiers.ok) return tiers;
   return {
     ok: true,
     value: {
@@ -111,8 +116,9 @@ export function parseEvent(input: unknown): Result<EventInput> {
       category: str(o.category, 40),
       description: str(o.description, 600),
       cover_photo_id: str(o.cover_photo_id, 40),
-      price_single: num(o.price_single, 0.5, 10_000, EVENT_DEFAULTS.price_single),
+      price_single,
       price_pack: num(o.price_pack, 0, 100_000, EVENT_DEFAULTS.price_pack),
+      price_tiers: tiers.value,
       sale_days: Math.round(num(o.sale_days, 1, 3650, EVENT_DEFAULTS.sale_days)),
       download_days: Math.round(num(o.download_days, 1, 365, EVENT_DEFAULTS.download_days)),
       status,
@@ -147,16 +153,29 @@ export const purgeAfter = (e: Pick<EventRecord, 'published_at' | 'sale_days' | '
 export const photoKey = (eventId: string, part: PhotoPart, photoId: string) => `events/${eventId}/${part}/${photoId}.jpg`;
 
 /** Preço da seleção: menor valor entre "quantidade × avulsa" e o pacote (se houver pacote). */
-export function selectionPrice(count: number, e: Pick<EventRecord, 'price_single' | 'price_pack'>) {
-  const single = Math.round(count * e.price_single * 100) / 100;
-  const usePack = e.price_pack > 0 && count > 0 && e.price_pack < single;
-  return { total: usePack ? e.price_pack : single, usePack, full: single };
+/**
+ * Preço da seleção: quantidade × preço da faixa (desconto progressivo) ou o pacote, o que for menor.
+ * full = quantidade × avulsa (para mostrar a economia).
+ */
+export function selectionPrice(count: number, e: Priced) {
+  const photos = photosCents(count, e);
+  const pack = Math.round(e.price_pack * 100);
+  const usePack = pack > 0 && count > 0 && pack < photos;
+  const unit = unitCents(count, e) / 100;
+  return {
+    total: (usePack ? pack : photos) / 100,
+    usePack,
+    full: (count * Math.round(e.price_single * 100)) / 100,
+    unit,
+    /** Desconto por quantidade aplicado (sem pacote). */
+    tiered: !usePack && count > 0 && Math.round(unit * 100) < Math.round(e.price_single * 100),
+  };
 }
 
 export const photoLabel = (seq: number) => `#${String(seq).padStart(4, '0')}`;
 
 /** Mensagem de pedido pelo WhatsApp (enquanto o pagamento automático não está ativo). */
-export function orderMessage(e: Pick<EventRecord, 'name' | 'date' | 'price_single' | 'price_pack'>, seqs: number[], link: string) {
+export function orderMessage(e: Pick<EventRecord, 'name' | 'date'> & Priced, seqs: number[], link: string) {
   const sorted = [...seqs].sort((a, b) => a - b);
   const p = selectionPrice(sorted.length, e);
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.date);
@@ -164,7 +183,7 @@ export function orderMessage(e: Pick<EventRecord, 'name' | 'date' | 'price_singl
     `Olá! Quero comprar fotos do evento "${e.name}"${d ? ` (${d[3]}/${d[2]})` : ''}.`,
     '',
     `Fotos (${sorted.length}): ${sorted.map(photoLabel).join(', ')}`,
-    `Total: ${formatBRL(p.total)}${p.usePack ? ' (pacote)' : ''}`,
+    `Total: ${formatBRL(p.total)}${p.usePack ? ' (pacote)' : p.tiered ? ` (${formatBRL(p.unit)} cada)` : ''}`,
     '',
     `Galeria: ${link}`,
   ].join('\n');
