@@ -70,6 +70,7 @@ const chip =
               <div class="min-w-0 px-2.5 py-3 sm:px-6 sm:py-4">
                 <p class="flex items-center gap-1.5 text-[11px] text-white/80 sm:gap-2 sm:text-sm"><Icon name="camera" size={18} class="shrink-0 text-brand" /> Cada foto por</p>
                 <p data-p-single class="mt-1 font-display text-2xl leading-none font-extrabold whitespace-nowrap text-brand sm:text-4xl"></p>
+                <p data-p-tiers hidden class="mt-1.5 text-[10px] leading-snug font-semibold text-white/85 sm:text-xs"></p>
               </div>
               <div class="min-w-0 px-2.5 py-3 sm:px-6 sm:py-4" data-pack>
                 <p class="flex items-center gap-1.5 text-[11px] text-white/80 sm:gap-2 sm:text-sm"><Icon name="tag" size={18} class="shrink-0 text-brand" /> Todas as suas fotos</p>
@@ -180,6 +181,7 @@ const chip =
         <div class="min-w-0 flex-1 leading-tight">
           <p class="text-sm font-semibold"><span data-sel-count class="text-brand"></span></p>
           <p class="text-xs text-muted">Total: <strong data-sel-total class="text-sm text-brand"></strong> <span data-sel-pack class="text-[11px]"></span></p>
+          <p data-sel-next hidden class="text-[11px] font-semibold text-amber-200"></p>
           <button type="button" data-clear class="text-[11px] text-muted underline hover:text-ink">limpar seleção</button>
         </div>
         <a data-order target="_blank" rel="noopener noreferrer" class="btn btn-primary min-h-11 shrink-0 px-4 text-sm">Pedir pelo WhatsApp</a>
@@ -310,6 +312,7 @@ const chip =
 
 <script>
   import { orderMessage, photoLabel } from '@/lib/events';
+  import { tiersText, type PriceTier } from '@/lib/pricing';
   import { allMineOffer, cartSummary, columnsFor, packOffer, relativeHeight, shortestColumn } from '@/lib/gallery';
   import { formatBRL, whatsappLink } from '@/lib/whatsapp';
   import { formatDateBR } from '@/lib/proposal';
@@ -320,7 +323,7 @@ const chip =
   type Counts = { all: number; vertical: number; horizontal: number; square: number };
   type PublicEvent = {
     id: string; slug: string; name: string; date: string; location: string; description: string; cover_image: string; cover_position: string;
-    price_single: number; price_pack: number; photo_count: number; sale_ends_at: string; state: string; checkout: boolean; face_search?: boolean;
+    price_single: number; price_pack: number; price_tiers?: PriceTier[]; photo_count: number; sale_ends_at: string; state: string; checkout: boolean; face_search?: boolean;
   };
 
   const root = document.querySelector<HTMLElement>('[data-gallery]')!;
@@ -496,6 +499,10 @@ const chip =
     $('[data-open-area]').hidden = closed;
     $('[data-prices]').hidden = closed;
     $('[data-p-single]').textContent = formatBRL(ev.price_single);
+    // Desconto progressivo: "3+ fotos: R$ 9,90 cada · 5+ fotos: R$ 8,90 cada".
+    const tt = tiersText(ev);
+    $('[data-p-tiers]').hidden = !tt;
+    $('[data-p-tiers]').replaceChildren(...(tt ? tt.split(' · ') : []).map((x) => Object.assign(document.createElement('span'), { className: 'block', textContent: x })));
     const offer = packOffer(ev, ev.photo_count);
     $('[data-pack]').hidden = !offer.show;
     if (!offer.show) $('[data-prices]').classList.replace('grid-cols-3', 'grid-cols-2');
@@ -602,8 +609,13 @@ const chip =
     const s = cartSummary(count, ev);
     $('[data-sel-count]').textContent = `${count} foto${count === 1 ? '' : 's'} selecionada${count === 1 ? '' : 's'}`;
     $('[data-sel-total]').textContent = formatBRL(s.total);
-    $('[data-sel-pack]').textContent = s.usePack ? `· pacote aplicado, economia de ${formatBRL(s.savings)}` : '';
-    $('[data-sel-pack]').className = s.usePack ? 'text-[11px] text-brand' : 'text-[11px]';
+    $('[data-sel-pack]').textContent = s.usePack
+      ? `· pacote aplicado, economia de ${formatBRL(s.savings)}`
+      : s.tiered ? `· ${formatBRL(s.unit)} cada, economia de ${formatBRL(s.savings)}` : '';
+    $('[data-sel-pack]').className = s.usePack || s.tiered ? 'text-[11px] text-brand' : 'text-[11px]';
+    // Próxima faixa do desconto progressivo: incentivo para levar mais uma.
+    $('[data-sel-next]').hidden = !s.next;
+    if (s.next) $('[data-sel-next]').textContent = `Adicione mais ${s.next.missing} foto${s.next.missing === 1 ? '' : 's'} e pague ${formatBRL(s.next.price)} cada`;
     $('[data-bar-thumbs]').replaceChildren(
       ...[...selected.entries()].slice(-3).map(([n, id]) => {
         const im = document.createElement('img');
@@ -637,7 +649,7 @@ const chip =
       : n === 1 ? 'Comprar a foto encontrada' : `Comprar todas as ${n} fotos encontradas`;
     $('[data-mine-price]').textContent = allIn
       ? `Carrinho: ${selected.size} foto${selected.size === 1 ? '' : 's'} · ${formatBRL(cartSummary(selected.size, ev).total)}`
-      : `${n === 1 ? 'Por' : 'Todas por'} ${formatBRL(o.total)}${o.usePack ? ` com o pacote (economia de ${formatBRL(o.savings)})` : ''}` +
+      : `${n === 1 ? 'Por' : 'Todas por'} ${formatBRL(o.total)}${o.usePack ? ` com o pacote (economia de ${formatBRL(o.savings)})` : o.tiered ? ` (${formatBRL(o.unit)} cada, economia de ${formatBRL(o.savings)})` : ''}` +
         (other ? ` · com ${other === 1 ? 'a outra foto' : `as outras ${other} fotos`} do carrinho, total de ${formatBRL(o.cartTotal)}` : '');
     $('[data-mine-add]').textContent = n === 1 ? 'Adicionar ao carrinho' : `Adicionar as ${n} ao carrinho`;
     $('[data-mine-add]').hidden = allIn;
@@ -840,7 +852,7 @@ const chip =
   const BUYER_KEY = 'venart-comprador';
   $('[data-buy]').addEventListener('click', () => {
     const s = cartSummary(selected.size, ev);
-    $('[data-co-summary]').textContent = `${selected.size} foto${selected.size === 1 ? '' : 's'} · ${formatBRL(s.total)}${s.usePack ? ' (pacote)' : ''}`;
+    $('[data-co-summary]').textContent = `${selected.size} foto${selected.size === 1 ? '' : 's'} · ${formatBRL(s.total)}${s.usePack ? ' (pacote)' : s.tiered ? ` (${formatBRL(s.unit)} cada)` : ''}`;
     // A seleção pode ter mudado: o cupom precisa ser aplicado de novo.
     if (couponApplied) clearCoupon(coupon ? 'Seleção alterada: aplique o cupom de novo.' : '');
     try {

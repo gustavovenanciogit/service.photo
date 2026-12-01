@@ -26,6 +26,7 @@ import { ORDER_SQL, ORIENTATION_SQL, parseGalleryQuery } from '../src/lib/galler
 import { imageKind } from '../src/lib/site-content.ts';
 import { purgeFaces } from './faces.ts';
 import { verifyPhotoAccess } from './auth.ts';
+import { loadTiers } from '../src/lib/pricing.ts';
 import { sendNotices, type NotifyEnv } from './notify.ts';
 
 export interface EventsEnv extends PaymentsEnv, NotifyEnv {
@@ -46,9 +47,9 @@ export const PART_LIMITS: Record<PhotoPart, number> = { thumb: 400_000, preview:
 const PAGE = 120;
 export const MAX_REGISTER = 25;
 
-type EventRow = Omit<EventRecord, 'listed' | 'face_only'> & { listed: number; face_only: number };
+type EventRow = Omit<EventRecord, 'listed' | 'face_only' | 'price_tiers'> & { listed: number; face_only: number; price_tiers: string };
 type PhotoRow = Omit<EventPhoto, 'ready'> & { ready: number };
-const toEvent = (r: EventRow | null): EventRecord | null => (r ? { ...r, listed: !!r.listed, face_only: !!r.face_only } : null);
+const toEvent = (r: EventRow | null): EventRecord | null => (r ? { ...r, listed: !!r.listed, face_only: !!r.face_only, price_tiers: loadTiers(r.price_tiers) } : null);
 const toPhoto = (r: PhotoRow): EventPhoto => ({ ...r, ready: !!r.ready });
 const now = () => new Date().toISOString();
 
@@ -344,12 +345,12 @@ async function insertOrUpdate(db: D1Database, id: string, e: EventInput, before:
   const published_at = before?.published_at || (e.status === 'publicado' ? t : '');
   const values = [
     e.slug, e.name, e.date, e.location, e.category, e.description, e.cover_photo_id,
-    e.price_single, e.price_pack, e.sale_days, e.download_days, e.status, e.listed ? 1 : 0, e.face_only ? 1 : 0, e.face_search, published_at, e.watermark_model, e.cover_position, t,
+    e.price_single, e.price_pack, JSON.stringify(e.price_tiers ?? []), e.sale_days, e.download_days, e.status, e.listed ? 1 : 0, e.face_only ? 1 : 0, e.face_search, published_at, e.watermark_model, e.cover_position, t,
   ];
   if (before) {
     await db
       .prepare(
-        `UPDATE events SET slug=?, name=?, date=?, location=?, category=?, description=?, cover_photo_id=?, price_single=?, price_pack=?,
+        `UPDATE events SET slug=?, name=?, date=?, location=?, category=?, description=?, cover_photo_id=?, price_single=?, price_pack=?, price_tiers=?,
          sale_days=?, download_days=?, status=?, listed=?, face_only=?, face_search=?, published_at=?, watermark_model=?, cover_position=?, updated_at=? WHERE id=?`,
       )
       .bind(...values, id)
@@ -357,8 +358,8 @@ async function insertOrUpdate(db: D1Database, id: string, e: EventInput, before:
   } else {
     await db
       .prepare(
-        `INSERT INTO events (slug, name, date, location, category, description, cover_photo_id, price_single, price_pack,
-         sale_days, download_days, status, listed, face_only, face_search, published_at, watermark_model, cover_position, updated_at, id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO events (slug, name, date, location, category, description, cover_photo_id, price_single, price_pack, price_tiers,
+         sale_days, download_days, status, listed, face_only, face_search, published_at, watermark_model, cover_position, updated_at, id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .bind(...values, id, t)
       .run();
@@ -381,6 +382,7 @@ const publicEvent = (e: EventRecord, state: string, env: PaymentsEnv) => ({
   cover_position: e.cover_position || '50% 50%',
   price_single: e.price_single,
   price_pack: e.price_pack,
+  price_tiers: e.price_tiers,
   photo_count: e.photo_count,
   sale_ends_at: saleEndsAt(e),
   state,

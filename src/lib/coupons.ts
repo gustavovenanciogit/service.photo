@@ -6,7 +6,10 @@
  *   guardadas em ISO (UTC).
  * - Um cupom por pedido. O "desconto automático" da plataforma é o pacote ("todas as suas
  *   fotos" mais barato que as avulsas): só acumula com o cupom se o cupom permitir.
+ * - O desconto progressivo (preço por foto menor a partir de N fotos) faz parte do preço das fotos:
+ *   cupom de "fotos avulsas" vale sobre o valor já com a faixa aplicada.
  */
+import { photosCents, type PriceTier } from './pricing.ts';
 
 export type CouponKind = 'percent' | 'fixed';
 export type CouponApplies = 'single' | 'pack' | 'both';
@@ -172,7 +175,7 @@ export function discountOn(baseCents: number, c: Pick<Coupon, 'kind' | 'value'>)
 }
 
 export interface PriceResult {
-  /** Avulsas: quantidade × preço da foto. */
+  /** Fotos: quantidade × preço da foto (com o desconto progressivo, se houver). */
   singlesCents: number;
   usePack: boolean;
   /** Valor antes do cupom no caminho escolhido (avulsas ou pacote). */
@@ -191,10 +194,10 @@ export interface PriceResult {
  *  - Pacote ou avulsas sem cupom (o que já era).
  * Valor mínimo: comparado com o subtotal do caminho, antes do cupom.
  */
-export function priceWithCoupon(count: number, priceSingle: number, pricePack: number, c: Coupon | null): PriceResult {
-  const single = Math.round(priceSingle * 100);
+export function priceWithCoupon(count: number, priceSingle: number, pricePack: number, c: Coupon | null, tiers: PriceTier[] = []): PriceResult {
   const pack = Math.round(pricePack * 100);
-  const singlesCents = count * single;
+  // Fotos com o desconto progressivo já aplicado (cupom "fotos avulsas" vale sobre esse valor).
+  const singlesCents = photosCents(count, { price_single: priceSingle, price_pack: pricePack, price_tiers: tiers });
   const packOk = pack > 0 && count > 0 && pack < singlesCents;
   const plain: PriceResult = packOk
     ? { singlesCents, usePack: true, baseCents: pack, discountCents: 0, totalCents: pack, couponApplied: false, reason: '' }

@@ -7,6 +7,7 @@
  * - Distribuição em colunas (masonry) pela proporção de cada foto.
  */
 import { selectionPrice } from './events.ts';
+import { nextTier, photosCents, type Priced } from './pricing.ts';
 
 export type Orientation = 'vertical' | 'horizontal' | 'square';
 export const ORIENTATIONS: Orientation[] = ['vertical', 'horizontal', 'square'];
@@ -56,16 +57,25 @@ export function parseGalleryQuery(p: URLSearchParams): GalleryQuery {
  * O pacote ("todas as suas fotos") só ganha selo de economia se for mais barato
  * do que comprar avulsas — a partir de quantas fotos ele passa a valer a pena.
  */
-export function packOffer(e: { price_single: number; price_pack: number }, photoCount: number) {
+export function packOffer(e: Priced, photoCount: number) {
   if (!(e.price_pack > 0) || !(e.price_single > 0)) return { show: false, worthFrom: 0, badge: false };
-  const worthFrom = Math.floor(e.price_pack / e.price_single) + 1; // nº mínimo de fotos em que o pacote sai mais barato
-  return { show: true, worthFrom, badge: worthFrom <= photoCount };
+  const pack = Math.round(e.price_pack * 100);
+  // nº mínimo de fotos em que o pacote sai mais barato (já considerando o desconto progressivo)
+  let worthFrom = 0;
+  for (let n = 1; n <= 2000 && !worthFrom; n++) if (pack < photosCents(n, e)) worthFrom = n;
+  return { show: true, worthFrom, badge: !!worthFrom && worthFrom <= photoCount };
 }
 
-/** Resumo do carrinho: total, se o pacote foi aplicado e quanto economizou. */
-export function cartSummary(count: number, e: { price_single: number; price_pack: number }) {
+/** Resumo do carrinho: total, pacote ou faixa aplicada, economia e a próxima faixa. */
+export function cartSummary(count: number, e: Priced) {
   const p = selectionPrice(count, e);
-  return { total: p.total, usePack: p.usePack, savings: Math.round((p.full - p.total) * 100) / 100 };
+  const next = p.usePack ? null : nextTier(count, e);
+  return {
+    total: p.total, usePack: p.usePack, tiered: p.tiered, unit: p.unit,
+    savings: Math.round((p.full - p.total) * 100) / 100,
+    /** "Adicione mais N e pague R$ X cada" — só se a próxima faixa ainda sair mais barato que o pacote. */
+    next: next && !(e.price_pack > 0 && Math.round(e.price_pack * 100) <= photosCents(next.min, e)) ? next : null,
+  };
 }
 
 /** Número de colunas por largura de tela (celular 2, tablet 3, computador 4). */
@@ -96,7 +106,7 @@ export function distribute(items: { w: number; h: number }[], columns: number, g
  * `found` = fotos encontradas; `selectedOther` = fotos já no carrinho que NÃO estão entre as encontradas.
  * O preço é o mesmo do carrinho (avulsas, com o teto do pacote): o servidor recalcula na compra.
  */
-export function allMineOffer(found: number, selectedOther: number, e: { price_single: number; price_pack: number }) {
+export function allMineOffer(found: number, selectedOther: number, e: Priced) {
   if (found < 1) return null;
   const alone = cartSummary(found, e);
   const withCart = cartSummary(found + selectedOther, e);
@@ -104,6 +114,8 @@ export function allMineOffer(found: number, selectedOther: number, e: { price_si
     found,
     total: alone.total, // só as encontradas
     usePack: alone.usePack,
+    tiered: alone.tiered,
+    unit: alone.unit,
     savings: alone.savings,
     cartTotal: withCart.total, // carrinho inteiro depois de adicionar
     cartCount: found + selectedOther,
