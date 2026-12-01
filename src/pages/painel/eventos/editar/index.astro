@@ -175,7 +175,7 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
       <fieldset class="grid gap-4 border-t border-line pt-5 sm:grid-cols-4">
         <legend class="sr-only">Preços e prazos</legend>
         <label class="block"><span class="text-sm font-medium">Foto avulsa (R$)</span><input name="price_single" inputmode="decimal" class={field} placeholder={String(EVENT_DEFAULTS.price_single).replace('.', ',')} /></label>
-        <label class="block"><span class="text-sm font-medium">Pacote — todas as suas (R$)</span><input name="price_pack" inputmode="decimal" class={field} placeholder="0 = sem pacote" /></label>
+        <label class="block"><span class="text-sm font-medium">Pacote — todas as suas (R$)</span><input name="price_pack" inputmode="decimal" class={field} placeholder="0 = sem pacote" /><span class="mt-1 block text-xs text-muted">Teto do carrinho. Depois da busca por selfie, o cliente vê "Comprar todas as N fotos encontradas" com este preço.</span></label>
         <label class="block"><span class="text-sm font-medium">Venda aberta por (dias)</span><input name="sale_days" inputmode="numeric" class={field} /></label>
         <label class="block"><span class="text-sm font-medium">Download após compra (dias)</span><input name="download_days" inputmode="numeric" class={field} /></label>
         <p class="text-xs text-muted sm:col-span-4">

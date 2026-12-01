@@ -90,3 +90,22 @@ export function distribute(items: { w: number; h: number }[], columns: number, g
     return c;
   });
 }
+
+/**
+ * Oferta "todas as minhas fotos" depois da busca por selfie.
+ * `found` = fotos encontradas; `selectedOther` = fotos já no carrinho que NÃO estão entre as encontradas.
+ * O preço é o mesmo do carrinho (avulsas, com o teto do pacote): o servidor recalcula na compra.
+ */
+export function allMineOffer(found: number, selectedOther: number, e: { price_single: number; price_pack: number }) {
+  if (found < 1) return null;
+  const alone = cartSummary(found, e);
+  const withCart = cartSummary(found + selectedOther, e);
+  return {
+    found,
+    total: alone.total, // só as encontradas
+    usePack: alone.usePack,
+    savings: alone.savings,
+    cartTotal: withCart.total, // carrinho inteiro depois de adicionar
+    cartCount: found + selectedOther,
+  };
+}

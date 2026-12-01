@@ -45,3 +45,16 @@ test('masonry: colunas por tela e distribuição equilibrada', () => {
   const counts = [0, 1, 2, 3].map((c) => c4.filter((x) => x === c).length);
   assert.ok(Math.max(...counts) - Math.min(...counts) < 20, counts.join(','));
 });
+
+test('todas as minhas fotos: preço das encontradas, pacote e total com o resto do carrinho', async () => {
+  const { allMineOffer } = await import('../src/lib/gallery.ts');
+  const e = { price_single: 12.9, price_pack: 119.9 };
+  assert.equal(allMineOffer(0, 0, e), null);
+  const few = allMineOffer(3, 0, e)!;
+  assert.deepEqual([few.total, few.usePack, few.savings], [38.7, false, 0]);
+  const many = allMineOffer(14, 0, e)!;
+  assert.deepEqual([many.total, many.usePack, many.savings], [119.9, true, 60.7]);
+  const mixed = allMineOffer(3, 2, e)!;
+  assert.deepEqual([mixed.cartCount, mixed.cartTotal], [5, 64.5]);
+  assert.equal(allMineOffer(5, 0, { price_single: 10, price_pack: 0 })!.total, 50);
+});
