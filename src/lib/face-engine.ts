@@ -23,19 +23,41 @@ type Engine = { det: ort.InferenceSession; rec: ort.InferenceSession };
 /** full = modelo completo (painel, indexação); lite = modelo leve int8 (~10 MB, selfie no celular do comprador). */
 export type EngineVariant = 'full' | 'lite';
 const engines = new Map<EngineVariant, Promise<Engine>>();
+/** Quem está acompanhando o carregamento (o envio de fotos e a tela de reconhecimento podem pedir ao mesmo tempo). */
+const listeners = new Map<EngineVariant, Set<(pct: number) => void>>();
+/** Último progresso conhecido (quem chega no meio do carregamento já recebe onde está). */
+const lastPct = new Map<EngineVariant, number>();
+
+/** Sem receber nada por este tempo, o download do modelo é considerado travado. */
+const STALL_MS = 45_000;
 
 async function fetchBytes(url: string, onProgress?: (loaded: number) => void) {
-  const res = await fetch(url, { cache: 'force-cache' });
-  if (!res.ok || !res.body) throw new Error(`Falha ao baixar o modelo (${res.status}).`);
-  const reader = res.body.getReader();
+  // Vigia: se a conexão parar (nenhum dado por STALL_MS), cancela com uma mensagem clara em vez de ficar parado.
+  const ctl = new AbortController();
+  let timer = setTimeout(() => ctl.abort(), STALL_MS);
+  const kick = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ctl.abort(), STALL_MS);
+  };
+  const stalled = () => new Error('O download do reconhecimento facial parou (conexão lenta ou instável). Confira a internet e tente de novo.');
   const chunks: Uint8Array[] = [];
   let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    loaded += value.length;
-    onProgress?.(loaded);
+  try {
+    const res = await fetch(url, { cache: 'force-cache', signal: ctl.signal });
+    if (!res.ok || !res.body) throw new Error(`Falha ao baixar o modelo do reconhecimento (${res.status}).`);
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      kick();
+      chunks.push(value);
+      loaded += value.length;
+      onProgress?.(loaded);
+    }
+  } catch (e) {
+    throw ctl.signal.aborted ? stalled() : e;
+  } finally {
+    clearTimeout(timer);
   }
   const out = new Uint8Array(loaded);
   let o = 0;
@@ -63,15 +85,30 @@ const opts = { executionProviders: ['wasm'], logSeverityLevel: 3 } as const;
 
 /** Carrega os modelos uma vez (depois vêm do cache do navegador). */
 export function loadEngine(onProgress?: (pct: number) => void, variant: EngineVariant = 'full') {
+  let set = listeners.get(variant);
+  if (!set) listeners.set(variant, (set = new Set()));
+  if (onProgress) {
+    set.add(onProgress);
+    if (lastPct.has(variant)) onProgress(lastPct.get(variant)!);
+  }
+  const emit = (pct: number) => {
+    lastPct.set(variant, pct);
+    for (const f of set) f(pct);
+  };
   let p = engines.get(variant);
   if (!p) {
     p = (async () => {
       const total = 232_589 + FILES[variant].bytes;
       let done = 0;
-      const track = (base: number) => (n: number) => onProgress?.(Math.min(99, Math.round(((base + n) / total) * 100)));
+      const track = (base: number) => (n: number) => emit(Math.min(99, Math.round(((base + n) / total) * 100)));
       // Se o motor não abrir em 60 s (ex.: navegador que trava as threads), desiste com aviso em vez de ficar parado.
       const limit = <T,>(p: Promise<T>) =>
-        Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('O reconhecimento facial não iniciou neste navegador. Tente o Chrome ou atualize a página.')), 60_000))]);
+        Promise.race([
+          p,
+          new Promise<never>((_, rej) =>
+            setTimeout(() => rej(new Error('O reconhecimento facial não iniciou neste navegador. Atualize a página ou use o Chrome (no Edge, a "segurança aprimorada" pode bloquear).')), 60_000),
+          ),
+        ]);
       const det = await limit(ort.InferenceSession.create(await fetchBytes('/models/face/yunet-2023mar.onnx', track(0)), opts));
       done += 232_589;
       const parts: Uint8Array[] = [];
@@ -83,12 +120,14 @@ export function loadEngine(onProgress?: (pct: number) => void, variant: EngineVa
       const model = new Uint8Array(parts.reduce((s, b) => s + b.length, 0));
       parts.reduce((o, b) => (model.set(b, o), o + b.length), 0);
       const rec = await limit(ort.InferenceSession.create(model, opts));
-      onProgress?.(100);
+      emit(100);
       return { det, rec };
     })().catch((e) => {
       engines.delete(variant);
+      lastPct.delete(variant);
       throw e;
     });
+    p.finally(() => set.clear()).catch(() => undefined);
     engines.set(variant, p);
   }
   return p;
