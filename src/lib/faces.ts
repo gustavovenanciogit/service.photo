@@ -246,17 +246,28 @@ export function sharpness(rgba: Uint8ClampedArray | Uint8Array, size = REC_SIZE)
   return s2 / c - (s / c) ** 2;
 }
 /**
- * Nitidez do rosto NO TAMANHO REAL dele (recorte alinhado com o lado ≈ largura do rosto,
- * entre 112 e 256 px). Reduzir um rosto grande para 112 px "esconde" o desfoque:
- * rosto de 239 px com desfoque leve dava 162 reduzido e 15 no tamanho real.
- * Medido no portfólio: rostos em foco 130–313; com desfoque leve (σ2) ≤ 18.
+ * Nitidez do rosto NO TAMANHO REAL dele (recorte alinhado com o lado ≈ largura do rosto, 32 a 256 px),
+ * na mesma escala para rostos grandes e pequenos:
+ *  - Rosto grande: reduzir para 112 px "esconde" o desfoque (239 px com desfoque leve dava 162
+ *    reduzido e 15 no tamanho real). Medido no tamanho real.
+ *  - Rosto pequeno (< 112 px): AMPLIAR para 112 px borrava a imagem e derrubava rostos bem focados
+ *    (66 px nítido media 94 e ficava fora da busca). Agora mede no tamanho real e corrige pela
+ *    escala (× largura/112), mantendo o mesmo critério dos rostos grandes.
+ * Medido (mesmo rosto reduzido a 54–140 px): em foco ≥ 280 (com pouca luz/contraste baixo, 100–200);
+ * desfoque leve (σ1) 30–200; desfoque forte (σ2) ≤ 40. Plateia fora de foco nas fotos de evento: ≤ 65.
  */
 export function faceSharpness(rgba: Uint8ClampedArray | Uint8Array, w: number, h: number, f: Pick<Face, 'w' | 'landmarks'>) {
-  const size = Math.max(REC_SIZE, Math.min(256, Math.round(f.w)));
-  return sharpness(alignCrop(rgba, w, h, f.landmarks, size), size);
+  const size = Math.max(32, Math.min(256, Math.round(f.w)));
+  return sharpness(alignCrop(rgba, w, h, f.landmarks, size), size) * Math.min(1, f.w / REC_SIZE);
 }
-/** Nitidez mínima para indexar rostos das fotos do evento (só rostos bem focados). */
-export const MIN_SHARPNESS = 100;
+/**
+ * Nitidez mínima para indexar rostos das fotos do evento (só rostos bem focados).
+ * 70 (era 100): ambiente com pouca luz (academia, ginásio) tem menos contraste e o rosto focado
+ * mede menos; 70 ainda deixa de fora o desfoque forte (≤ 40) e a plateia fora de foco (≤ 65).
+ */
+export const MIN_SHARPNESS = 70;
+/** Versão do reconhecimento (sobe quando a leitura muda de um jeito que vale refazer eventos antigos). */
+export const FACE_PIPELINE = 2;
 /** Na selfie do comprador, mais tolerante (câmera de celular com pouca luz). */
 export const MIN_SHARPNESS_SELFIE = 20;
 /** Rosto guardado com nitidez conhecida abaixo do mínimo (índices refeitos). -1 = medido antes do filtro. */

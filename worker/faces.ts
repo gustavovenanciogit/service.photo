@@ -180,13 +180,14 @@ export async function facesApi(req: Request, env: Env, path: string, json: Json,
   const m = /^\/api\/events\/(evt_[a-z0-9]{6,30})\/(?:faces(?:\/(vectors|consent|pilot|pack|public|remove|labels))?|photos\/(ph_[a-z0-9]{6,30})\/faces)$/.exec(path);
   if (!m) return null;
   const [, eventId, sub, photoId] = m as unknown as [string, string, string | undefined, string | undefined];
-  const ev = await db.prepare('SELECT face_search, face_pack_at FROM events WHERE id = ?').bind(eventId).first<{ face_search: number; face_pack_at: string }>();
+  const ev = await db.prepare('SELECT face_search, face_pack_at, face_pipeline FROM events WHERE id = ?').bind(eventId).first<{ face_search: number; face_pack_at: string; face_pipeline: number }>();
   if (!ev) return json({ error: 'Evento não encontrado.' }, 404);
 
   if (photoId && method === 'POST') {
     const photo = await db.prepare('SELECT id FROM event_photos WHERE id = ? AND event_id = ?').bind(photoId, eventId).first();
     if (!photo) return json({ error: 'Foto não encontrada.' }, 404);
-    const body = (await readJson(req, 200_000)) as { faces?: unknown };
+    const body = (await readJson(req, 200_000)) as { faces?: unknown; pipeline?: unknown };
+    const pipeline = Number.isInteger(body.pipeline) && (body.pipeline as number) >= 1 && (body.pipeline as number) <= 100 ? (body.pipeline as number) : 1;
     const list = Array.isArray(body.faces) ? body.faces.slice(0, MAX_FACES_PER_PHOTO) : null;
     if (!list) return json({ error: 'Lista de rostos inválida.' }, 400);
     const rows: { vec: string; score: number; box: string; sharp: number }[] = [];
@@ -203,6 +204,13 @@ export async function facesApi(req: Request, env: Env, path: string, json: Json,
       ...rows.map((r) =>
         db.prepare('INSERT INTO face_index (id, event_id, photo_id, vec, score, box, sharp, created_at) VALUES (?,?,?,?,?,?,?,?)').bind(newId('fx'), eventId, photoId, r.vec, r.score, r.box, r.sharp, t),
       ),
+      // Versão do evento = a menor versão entre as fotos lidas (a primeira foto lida define).
+      db
+        .prepare(
+          `UPDATE events SET face_pipeline = CASE WHEN (SELECT COUNT(*) FROM event_photos WHERE event_id = ?1 AND faces >= 0 AND id != ?2) = 0
+           THEN ?3 ELSE MIN(face_pipeline, ?3) END WHERE id = ?1`,
+        )
+        .bind(eventId, photoId, pipeline),
       db.prepare('UPDATE event_photos SET faces = ? WHERE id = ?').bind(rows.length, photoId),
     ]);
     return json({ ok: true, faces: rows.length });
@@ -214,7 +222,7 @@ export async function facesApi(req: Request, env: Env, path: string, json: Json,
       .bind(eventId)
       .first<{ total: number; indexed: number | null; faces: number | null }>();
     const pending = (await db.prepare('SELECT id, seq FROM event_photos WHERE event_id = ? AND ready = 1 AND faces < 0 ORDER BY seq').bind(eventId).all<{ id: string; seq: number }>()).results;
-    return json({ total: s?.total ?? 0, indexed: s?.indexed ?? 0, faces: s?.faces ?? 0, pending, face_search: ev.face_search === 1, face_pack_at: ev.face_pack_at });
+    return json({ total: s?.total ?? 0, indexed: s?.indexed ?? 0, faces: s?.faces ?? 0, pending, face_search: ev.face_search === 1, face_pack_at: ev.face_pack_at, face_pipeline: ev.face_pipeline ?? 1 });
   }
 
   if (!sub && method === 'DELETE') {

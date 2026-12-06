@@ -14,6 +14,11 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
   <h2 id="fs-title" class="text-2xl font-bold">Busca por selfie</h2>
   <p data-fs-status class="mt-1 text-sm text-muted" aria-live="polite">Carregando…</p>
 
+  <div data-fs-old hidden class="mt-4 rounded-2xl border border-brand/40 bg-brand/5 p-4 text-sm">
+    <p><strong>Há uma versão melhor do reconhecimento.</strong> Ela encontra mais rostos em fotos de grupo e com pouca luz (rostos pequenos e bem focados não ficam mais de fora). Este evento foi lido com a versão anterior.</p>
+    <button type="button" data-fs-upgrade class="btn btn-primary mt-3 min-h-10 px-4 text-sm">Refazer com a versão nova</button>
+  </div>
+
   <div data-fs-pending hidden class="mt-4 rounded-2xl border border-amber-300/40 bg-amber-400/5 p-4">
     <p data-fs-pending-text class="text-sm text-amber-100"></p>
     <div class="mt-3 flex flex-wrap items-center gap-2">
@@ -32,6 +37,13 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
         <button type="button" data-fs-redo class="btn btn-outline min-h-10 px-4 text-sm">Refazer o reconhecimento</button>
         <span class="text-xs text-muted">Lê todas as fotos de novo com os critérios atuais (rostos pequenos ou desfocados ficam de fora).</span>
       </div>
+      <div class="rounded-xl border border-line p-3">
+        <p class="font-medium">Testar a busca com uma selfie</p>
+        <p class="text-xs text-muted">Mostra as fotos mais parecidas com a selfie e a pontuação de cada uma, como o cliente veria. Só você vê; a selfie é analisada no seu computador e não é enviada.</p>
+        <label class="btn btn-outline mt-2 min-h-10 cursor-pointer px-4 text-sm">Escolher selfie <input type="file" accept="image/*" data-fs-test class="sr-only" /></label>
+        <p data-fs-test-out class="mt-2 text-xs text-muted" aria-live="polite"></p>
+        <ul data-fs-test-list class="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6"></ul>
+      </div>
       <div class="grid max-w-2xl gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
         <label class="block text-sm">
           <span class="text-muted">Pedido de remoção: tirar estas fotos da busca (números, separados por vírgula)</span>
@@ -47,6 +59,7 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
 <script>
   import { api, toast } from '@/lib/panel-api';
   import { faceEngine, indexPhoto, rebuildPack } from '@/lib/face-index';
+  import { blurryStored, cosine, decodeVec, FACE_PIPELINE, mainFace, MIN_SHARPNESS_SELFIE, reliableBox, COSINE_MATCH } from '@/lib/faces';
 
   const root = document.querySelector<HTMLElement>('[data-faces]')!;
   const $ = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
@@ -71,6 +84,8 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
       ? 'Ligada. Os rostos são lidos durante o envio das fotos; assim que você publicar, os clientes já podem buscar.'
       : `Ligada: ${s.indexed} de ${s.total} fotos com reconhecimento · ${s.faces} rosto${s.faces === 1 ? '' : 's'}.${pend ? '' : ' Os clientes já podem buscar (com o evento publicado).'}`;
     $('[data-fs-pending]').hidden = !pend && !running;
+    // Evento lido com uma versão anterior do reconhecimento: oferece refazer.
+    $('[data-fs-old]').hidden = running || !s.indexed || (s.face_pipeline ?? 1) >= FACE_PIPELINE;
     if (pend && !running)
       $('[data-fs-pending-text]').textContent = `${pend} foto${pend === 1 ? '' : 's'} ainda sem reconhecimento (enviada${pend === 1 ? '' : 's'} antes de ligar a busca ou com o envio interrompido). Elas não aparecem na busca até serem lidas.`;
     // Fotos lidas mas sem pacote da busca (ex.: envio interrompido no fim): monta agora.
@@ -181,6 +196,7 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
 
   $('[data-fs-run]').addEventListener('click', () => void run());
   $('[data-fs-pause]').addEventListener('click', () => { paused = true; $('[data-fs-progress]').textContent = 'Pausando depois da foto atual…'; });
+  $('[data-fs-upgrade]').addEventListener('click', () => $('[data-fs-redo]').click());
   $('[data-fs-redo]').addEventListener('click', async () => {
     if (running) return;
     if (!confirm('Ler todas as fotos de novo com os critérios atuais? Leva alguns minutos (mantenha a aba aberta) e a busca por selfie fica fora do ar até terminar.')) return;
@@ -204,6 +220,63 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
       toast((e as Error).message, 'error');
     }
   });
+  // ───────── Testar a busca com uma selfie (diagnóstico do fotógrafo) ─────────
+  $<HTMLInputElement>('[data-fs-test]').addEventListener('change', async (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const out = $('[data-fs-test-out]');
+    const list = $('[data-fs-test-list]');
+    list.replaceChildren();
+    try {
+      out.textContent = 'Preparando o reconhecimento da selfie…';
+      const eng = await import('@/lib/face-engine');
+      await eng.loadEngine(undefined, 'lite'); // o mesmo modelo leve do celular do cliente
+      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const faces = await eng.facesOf(bmp, { minScore: 0.7, variant: 'lite', minSharpness: MIN_SHARPNESS_SELFIE });
+      bmp.close();
+      const me = mainFace(faces) as (typeof faces)[number] | null;
+      if (!me) return void (out.textContent = 'Nenhum rosto nítido na selfie (o cliente veria "não encontramos um rosto"). Tente de frente e com boa luz.');
+      out.textContent = 'Comparando com os rostos do evento…';
+      const [rows, ev, gs] = await Promise.all([api.faceVectors(eventId), api.event(eventId), api.faceSettings()]);
+      const thr = ev.face_threshold >= 0 ? ev.face_threshold : gs.threshold;
+      // Melhor rosto de cada foto.
+      const best = new Map<string, { n: number; s: number; inPack: boolean }>();
+      for (const r of rows) {
+        const v = decodeVec(r.v);
+        if (!v) continue;
+        const box = r.b ? r.b.split(',').map(Number) : null;
+        const inPack = !((box && box.length === 4 && !reliableBox(box, r.w, r.h)) || blurryStored(r.sh));
+        const s = cosine(me.vec, v);
+        const cur = best.get(r.p);
+        if (!cur || s > cur.s) best.set(r.p, { n: r.n, s, inPack });
+      }
+      const ranked = [...best.entries()].sort((a, b) => b[1].s - a[1].s);
+      const hits = ranked.filter(([, x]) => x.inPack && x.s >= thr).length;
+      out.textContent = `Selfie ok (nitidez ${me.sharp}). Limite de semelhança: ${thr.toFixed(3)}${thr !== COSINE_MATCH ? ` (padrão ${COSINE_MATCH})` : ''}. O cliente veria ${hits} foto${hits === 1 ? '' : 's'}. ${rows.length} rostos lidos no evento. Abaixo, as mais parecidas:`;
+      list.replaceChildren(
+        ...ranked.slice(0, 12).map(([pid, x]) => {
+          const li = document.createElement('li');
+          const ok = x.inPack && x.s >= thr;
+          li.className = `overflow-hidden rounded-lg border-2 ${ok ? 'border-brand' : 'border-line'} text-[11px]`;
+          const img = document.createElement('img');
+          img.src = `/f/${eventId}/${pid}/thumb.jpg`;
+          img.alt = `Foto ${x.n}`;
+          img.loading = 'lazy';
+          img.className = 'aspect-square w-full object-cover';
+          const cap = document.createElement('p');
+          cap.className = `px-1.5 py-1 ${ok ? 'text-brand' : 'text-muted'}`;
+          cap.textContent = `#${String(x.n).padStart(4, '0')} · ${x.s.toFixed(2)} · ${!x.inPack ? 'fora (rosto pequeno/desfocado)' : ok ? 'aparece' : 'não aparece'}`;
+          li.append(img, cap);
+          return li;
+        }),
+      );
+    } catch (err) {
+      out.textContent = `Não foi possível testar: ${(err as Error).message}`;
+    }
+  });
+
   window.addEventListener('venart:faces-changed', () => void refresh());
   // Automático: depois de um envio com fotos que ficaram sem leitura, ou ao ligar a busca num evento com fotos.
   window.addEventListener('venart:faces-run', () => void refresh().then(() => { if (status?.face_search && status.pending.length) void run(); }));
