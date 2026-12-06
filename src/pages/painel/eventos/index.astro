@@ -465,8 +465,8 @@ const chip =
   $('[data-new-open]').addEventListener('click', () => {
     form.reset();
     (form.elements.namedItem('date') as HTMLInputElement).value = view.day || today;
-    // Busca por selfie: lembra a última escolha (marcada na primeira vez).
-    try { (form.elements.namedItem('face_search') as HTMLInputElement).checked = localStorage.getItem('venart-face-default') !== '0'; } catch { /* ok */ }
+    // Busca por selfie: sempre marcada (os rostos são lidos durante o envio; desmarque só se o público não foi avisado).
+    (form.elements.namedItem('face_search') as HTMLInputElement).checked = true;
     dlg.showModal();
     (form.elements.namedItem('name') as HTMLInputElement).focus();
   });
@@ -482,7 +482,6 @@ const chip =
     const btn = form.querySelector<HTMLButtonElement>('button:not([type])')!;
     btn.disabled = true;
     try {
-      try { localStorage.setItem('venart-face-default', raw.face_search === 'on' ? '1' : '0'); } catch { /* ok */ }
       const e = await api.createEvent({ ...raw, face_only: raw.face_only === 'on', face_search: raw.face_search === 'on' || raw.face_only === 'on' } as unknown as Partial<EventRecord>);
       location.href = `/painel/eventos/editar/?id=${encodeURIComponent(e.id)}`;
     } catch (e) {

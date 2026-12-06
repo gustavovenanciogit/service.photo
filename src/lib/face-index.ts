@@ -17,8 +17,19 @@ export const faceEngine = async (onProgress?: (pct: number) => void) => {
   return engine;
 };
 
+/**
+ * Uma leitura por vez no navegador inteiro: o envio de fotos e a tela de reconhecimento podem
+ * ler ao mesmo tempo, e o motor não aceita duas leituras simultâneas.
+ */
+let lock: Promise<unknown> = Promise.resolve();
+export function indexPhoto(eventId: string, photoId: string, source: Blob): Promise<number> {
+  const p = lock.then(() => indexOne(eventId, photoId, source));
+  lock = p.catch(() => undefined);
+  return p;
+}
+
 /** Rostos de uma foto → servidor. Devolve quantos rostos foram encontrados. */
-export async function indexPhoto(eventId: string, photoId: string, source: Blob) {
+async function indexOne(eventId: string, photoId: string, source: Blob) {
   const eng = await faceEngine();
   // Decodifica já reduzida (até 2000 px), mais rápido e com menos memória.
   const bmp = await createImageBitmap(source, { imageOrientation: 'from-image' });

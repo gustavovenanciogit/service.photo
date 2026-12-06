@@ -3,7 +3,7 @@
  * RECONHECIMENTO FACIAL DO EVENTO — seção da edição do evento (/painel/eventos/editar/?id=…)
  * Substitui a antiga aba "Reconhecimento facial": a busca é ligada na criação/edição do evento
  * e os rostos são lidos durante o envio das fotos. Esta seção só aparece com a busca ligada e
- * só pede ação quando há fotos sem reconhecimento (ex.: enviadas antes de ligar a busca).
+ * lê sozinha as fotos que ficaram sem reconhecimento (ao abrir o evento, ao ligar a busca ou depois de um envio).
  * Avançado: refazer o reconhecimento e pedidos de remoção.
  * Escuta "venart:faces-changed" (fim de envio, dados salvos) para se atualizar.
  */
@@ -140,6 +140,8 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
           faces += await within(indexPhoto(eventId, list[i]!.id, blob), READ_MS, 'a leitura dos rostos travou neste navegador');
           done++;
           inARow = 0;
+          // Eventos grandes: a busca já funciona com o que foi lido (atualiza a cada 50 fotos).
+          if (done % 50 === 0) await rebuildPack(eventId).catch(() => undefined);
         } catch (e) {
           failed++;
           inARow++;
@@ -203,6 +205,8 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
     }
   });
   window.addEventListener('venart:faces-changed', () => void refresh());
+  // Automático: depois de um envio com fotos que ficaram sem leitura, ou ao ligar a busca num evento com fotos.
+  window.addEventListener('venart:faces-run', () => void refresh().then(() => { if (status?.face_search && status.pending.length) void run(); }));
   window.addEventListener('beforeunload', (e) => { if (running) e.preventDefault(); });
 
   void refresh().then(() => {
@@ -210,6 +214,9 @@ const field = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm text
     if (new URLSearchParams(location.search).has('refazer') && status?.face_search) {
       root.scrollIntoView({ behavior: 'smooth' });
       $('[data-fs-redo]').click();
+      return;
     }
+    // Fotos sem leitura ao abrir o evento: começa sozinho (sem precisar clicar).
+    if (status?.face_search && status.pending.length) void run();
   });
 </script>
