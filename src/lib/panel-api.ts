@@ -156,7 +156,8 @@ export const api = {
   setCouponActive: (id: string, active: boolean) => request<{ ok: true }>('PATCH', `/api/coupons/${encodeURIComponent(id)}`, { active }),
   deleteCoupon: (id: string) => request<{ ok: true }>('DELETE', `/api/coupons/${encodeURIComponent(id)}`),
   // Reconhecimento facial (piloto)
-  faceStatus: (id: string) => request<{ total: number; indexed: number; faces: number; pending: { id: string; seq: number }[]; face_search: boolean; face_pack_at: string; face_pipeline: number }>('GET', `/api/events/${encodeURIComponent(id)}/faces`),
+  faceStatus: (id: string, v = 0) =>
+    request<{ total: number; indexed: number; faces: number; pending: { id: string; seq: number }[]; outdated: { id: string; seq: number }[]; face_search: boolean; face_pack_at: string }>('GET', `/api/events/${encodeURIComponent(id)}/faces${v ? `?v=${v}` : ''}`),
   saveFaces: (id: string, pid: string, faces: { vec: string; score: number; box: number[]; sharp?: number }[], pipeline = 1) =>
     request<{ ok: true; faces: number }>('POST', `/api/events/${encodeURIComponent(id)}/photos/${encodeURIComponent(pid)}/faces`, { faces, pipeline }),
   faceVectors: (id: string) => request<{ id: string; p: string; n: number; v: string; b: string; w: number; h: number; sh: number }[]>('GET', `/api/events/${encodeURIComponent(id)}/faces/vectors`),

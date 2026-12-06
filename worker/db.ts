@@ -314,8 +314,8 @@ const MIGRATIONS = [
   `ALTER TABLE events ADD COLUMN notify_sent INTEGER NOT NULL DEFAULT 0`,
   // Desconto progressivo: faixas de preço por quantidade, em JSON ([{min, price}]).
   `ALTER TABLE events ADD COLUMN price_tiers TEXT NOT NULL DEFAULT '[]'`,
-  // Versão do reconhecimento usada nas fotos do evento (a menor delas). 1 = antes da nitidez em escala.
-  `ALTER TABLE events ADD COLUMN face_pipeline INTEGER NOT NULL DEFAULT 1`,
+  // Versão do reconhecimento com que cada foto foi lida (1 = antes da nitidez em escala). 1000 = tirada da busca a pedido.
+  `ALTER TABLE event_photos ADD COLUMN face_ver INTEGER NOT NULL DEFAULT 1`,
 ];
 
 /**
