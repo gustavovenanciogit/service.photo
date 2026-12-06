@@ -8,7 +8,7 @@
  * - rebuildPack: junta as assinaturas do evento no pacote da busca pública.
  */
 import { api } from './panel-api';
-import { blurryStored, decodeVec, encodeVec, packIndex, reliableBox } from './faces';
+import { blurryStored, decodeVec, encodeVec, FACE_PIPELINE, packIndex, reliableBox } from './faces';
 
 let engine: typeof import('./face-engine') | null = null;
 export const faceEngine = async (onProgress?: (pct: number) => void) => {
@@ -39,6 +39,7 @@ async function indexOne(eventId: string, photoId: string, source: Blob) {
       eventId,
       photoId,
       faces.map((f) => ({ vec: encodeVec(f.vec), score: Math.round(f.score * 1000) / 1000, box: [f.x, f.y, f.w, f.h], sharp: f.sharp })),
+      FACE_PIPELINE,
     );
     return faces.length;
   } finally {

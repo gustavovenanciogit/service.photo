@@ -18,7 +18,7 @@ import { MIN_FACE_PX, MIN_SHARPNESS } from './faces.ts';
 
 export const MODEL_VERSION = 'SFace 2021dec + YuNet 2023mar';
 /** Versão dos filtros de qualidade do índice (muda quando os critérios mudam). */
-export const PIPELINE_VERSION = `rosto≥${MIN_FACE_PX}px·nitidez≥${MIN_SHARPNESS}`;
+export const PIPELINE_VERSION = `rosto≥${MIN_FACE_PX}px·nitidez≥${MIN_SHARPNESS}·v2 (nitidez em escala, detecção em blocos)`;
 /** Mínimo de avaliações de cada tipo para considerar uma métrica com evidência suficiente. */
 export const MIN_EACH = 15;
 

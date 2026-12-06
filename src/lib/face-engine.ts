@@ -6,7 +6,7 @@
  * A imagem nunca sai do aparelho: só as assinaturas são usadas.
  */
 import * as ort from 'onnxruntime-web/wasm';
-import { alignCrop, DET_SIZE, decodeYunet, detectorTensor, faceSharpness, MIN_SHARPNESS, normalize, recognizerTensor, REC_SIZE, scaleFace, usableFace, type Face } from './faces';
+import { alignCrop, DET_SIZE, decodeYunet, detectorTensor, faceSharpness, MIN_SHARPNESS, nms, normalize, recognizerTensor, REC_SIZE, scaleFace, usableFace, type Face } from './faces';
 
 ort.env.wasm.wasmPaths = '/ort/';
 ort.env.logLevel = 'error'; // o SFace gera muitos avisos inofensivos no console
@@ -136,7 +136,7 @@ export function loadEngine(onProgress?: (pct: number) => void, variant: EngineVa
 /** Detecta os rostos de uma imagem e gera a assinatura de cada um. */
 export async function facesOf(
   img: ImageBitmap | HTMLImageElement | HTMLCanvasElement,
-  o: { maxSide?: number; minScore?: number; variant?: EngineVariant; minSharpness?: number } = {},
+  o: { maxSide?: number; minScore?: number; variant?: EngineVariant; minSharpness?: number; tiles?: boolean } = {},
 ): Promise<FaceWithVec[]> {
   const { det, rec } = await loadEngine(undefined, o.variant);
   const W = 'naturalWidth' in img ? img.naturalWidth : img.width;
@@ -148,16 +148,29 @@ export async function facesOf(
   const full = ctx2d(fw, fh);
   full.drawImage(img, 0, 0, fw, fh);
   const pixels = full.getImageData(0, 0, fw, fh).data;
-  // Entrada do detector: 640×640, imagem reduzida no canto superior esquerdo.
-  const k = DET_SIZE / Math.max(fw, fh);
+  // Detector: 640×640 com a região reduzida no canto superior esquerdo. Devolve rostos em coordenadas da cópia.
   const dc = ctx2d(DET_SIZE, DET_SIZE);
-  dc.fillStyle = '#000';
-  dc.fillRect(0, 0, DET_SIZE, DET_SIZE);
-  dc.drawImage(full.canvas, 0, 0, Math.round(fw * k), Math.round(fh * k));
-  const out = await det.run({ input: new ort.Tensor('float32', detectorTensor(dc.getImageData(0, 0, DET_SIZE, DET_SIZE).data), [1, 3, DET_SIZE, DET_SIZE]) });
-  const faces = decodeYunet(out as never, DET_SIZE, o.minScore ?? 0.6)
-    .map((f) => scaleFace(f, k))
-    .filter(usableFace);
+  const detect = async (sx: number, sy: number, sw: number, sh: number) => {
+    const k = DET_SIZE / Math.max(sw, sh);
+    dc.fillStyle = '#000';
+    dc.fillRect(0, 0, DET_SIZE, DET_SIZE);
+    dc.drawImage(full.canvas, sx, sy, sw, sh, 0, 0, Math.round(sw * k), Math.round(sh * k));
+    const out = await det.run({ input: new ort.Tensor('float32', detectorTensor(dc.getImageData(0, 0, DET_SIZE, DET_SIZE).data), [1, 3, DET_SIZE, DET_SIZE]) });
+    return decodeYunet(out as never, DET_SIZE, o.minScore ?? 0.6).map((f): Face => {
+      const s = scaleFace(f, k);
+      return { ...s, x: s.x + sx, y: s.y + sy, landmarks: s.landmarks.map((v, i) => v + (i % 2 ? sy : sx)) };
+    });
+  };
+  let found = await detect(0, 0, fw, fh);
+  // Fotos do evento: também em 4 blocos sobrepostos (60% cada). Rostos pequenos em fotos de grupo
+  // ficam maiores para o detector (+22% de rostos utilizáveis nas fotos de teste). Duplicados saem no NMS.
+  if ((o.tiles ?? (o.variant ?? 'full') === 'full') && Math.max(fw, fh) >= 1200) {
+    const tw = Math.round(fw * 0.6);
+    const th = Math.round(fh * 0.6);
+    for (const [x, y] of [[0, 0], [fw - tw, 0], [0, fh - th], [fw - tw, fh - th]] as const) found = found.concat(await detect(x, y, tw, th));
+    found = nms(found, 0.3);
+  }
+  const faces = found.filter(usableFace);
   const result: FaceWithVec[] = [];
   for (const f of faces) {
     // Rosto desfocado (ex.: pessoa ao fundo fora de foco): não indexa. Medido no tamanho real do rosto.

@@ -186,7 +186,8 @@ export async function facesApi(req: Request, env: Env, path: string, json: Json,
   if (photoId && method === 'POST') {
     const photo = await db.prepare('SELECT id FROM event_photos WHERE id = ? AND event_id = ?').bind(photoId, eventId).first();
     if (!photo) return json({ error: 'Foto não encontrada.' }, 404);
-    const body = (await readJson(req, 200_000)) as { faces?: unknown };
+    const body = (await readJson(req, 200_000)) as { faces?: unknown; pipeline?: unknown };
+    const pipeline = Number.isInteger(body.pipeline) && (body.pipeline as number) >= 1 && (body.pipeline as number) <= 100 ? (body.pipeline as number) : 1;
     const list = Array.isArray(body.faces) ? body.faces.slice(0, MAX_FACES_PER_PHOTO) : null;
     if (!list) return json({ error: 'Lista de rostos inválida.' }, 400);
     const rows: { vec: string; score: number; box: string; sharp: number }[] = [];
@@ -203,7 +204,7 @@ export async function facesApi(req: Request, env: Env, path: string, json: Json,
       ...rows.map((r) =>
         db.prepare('INSERT INTO face_index (id, event_id, photo_id, vec, score, box, sharp, created_at) VALUES (?,?,?,?,?,?,?,?)').bind(newId('fx'), eventId, photoId, r.vec, r.score, r.box, r.sharp, t),
       ),
-      db.prepare('UPDATE event_photos SET faces = ? WHERE id = ?').bind(rows.length, photoId),
+      db.prepare('UPDATE event_photos SET faces = ?, face_ver = ? WHERE id = ?').bind(rows.length, pipeline, photoId),
     ]);
     return json({ ok: true, faces: rows.length });
   }
@@ -214,7 +215,12 @@ export async function facesApi(req: Request, env: Env, path: string, json: Json,
       .bind(eventId)
       .first<{ total: number; indexed: number | null; faces: number | null }>();
     const pending = (await db.prepare('SELECT id, seq FROM event_photos WHERE event_id = ? AND ready = 1 AND faces < 0 ORDER BY seq').bind(eventId).all<{ id: string; seq: number }>()).results;
-    return json({ total: s?.total ?? 0, indexed: s?.indexed ?? 0, faces: s?.faces ?? 0, pending, face_search: ev.face_search === 1, face_pack_at: ev.face_pack_at });
+    // ?v=N: fotos lidas com versão anterior do reconhecimento (relidas sem tirar a busca do ar).
+    const v = Number(new URL(req.url).searchParams.get('v'));
+    const outdated = Number.isInteger(v) && v > 1 && v < 1000
+      ? (await db.prepare('SELECT id, seq FROM event_photos WHERE event_id = ? AND ready = 1 AND faces >= 0 AND face_ver < ? ORDER BY seq').bind(eventId, v).all<{ id: string; seq: number }>()).results
+      : [];
+    return json({ total: s?.total ?? 0, indexed: s?.indexed ?? 0, faces: s?.faces ?? 0, pending, outdated, face_search: ev.face_search === 1, face_pack_at: ev.face_pack_at });
   }
 
   if (!sub && method === 'DELETE') {
@@ -269,8 +275,8 @@ export async function facesApi(req: Request, env: Env, path: string, json: Json,
     if (!ids.length) return json({ error: 'Nenhuma foto com esses números.' }, 404);
     await db.batch([
       db.prepare('DELETE FROM face_index WHERE event_id = ? AND photo_id IN (SELECT value FROM json_each(?))').bind(eventId, JSON.stringify(ids)),
-      // 0 rostos: não volta para a fila de indexação.
-      db.prepare('UPDATE event_photos SET faces = 0 WHERE event_id = ? AND id IN (SELECT value FROM json_each(?))').bind(eventId, JSON.stringify(ids)),
+      // 0 rostos e versão 1000: não volta para a fila de leitura nem é relida nas atualizações.
+      db.prepare('UPDATE event_photos SET faces = 0, face_ver = 1000 WHERE event_id = ? AND id IN (SELECT value FROM json_each(?))').bind(eventId, JSON.stringify(ids)),
     ]);
     return json({ ok: true, removed: ids.length });
   }

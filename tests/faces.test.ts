@@ -225,3 +225,33 @@ test('modelos reais: mesma pessoa acima do limite, pessoas diferentes abaixo', a
   const found = searchPack(packIndex(index).buffer, selfie.vec, COSINE_MATCH);
   assert.deepEqual(found.map((f) => f.n), [2], JSON.stringify(searchPack(packIndex(index).buffer, selfie.vec, -1)));
 });
+
+test('nitidez em escala: rosto pequeno e bem focado entra; pequeno desfocado não', async () => {
+  const ort = await import('onnxruntime-web');
+  const sharp = (await import('sharp')).default;
+  ort.env.wasm.numThreads = 1;
+  ort.env.logLevel = 'error';
+  const det = await ort.InferenceSession.create(readFileSync('public/models/face/yunet-2023mar.onnx'), { logSeverityLevel: 3 });
+  // Retrato reduzido (rosto ≈ 60–70 px) colado numa "foto" de 2000 px, como um rosto de foto de grupo.
+  async function measure(blur: number, contrast = 1) {
+    let small = sharp(`src/assets/portfolio/ensaios/ensaio-estudio-retrato.jpg`).rotate().resize(560).linear(contrast, 128 * (1 - contrast));
+    if (blur) small = sharp(await small.jpeg({ quality: 92 }).toBuffer()).blur(blur);
+    const photo = await sharp({ create: { width: 2000, height: 2000, channels: 3, background: '#555' } })
+      .composite([{ input: await small.jpeg({ quality: 92 }).toBuffer(), left: 0, top: 0 }]).jpeg({ quality: 92 }).toBuffer();
+    const { data, info } = await sharp(photo).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const k = 640 / 2000;
+    const det640 = await sharp(data, { raw: { width: 2000, height: 2000, channels: 4 } }).resize(640, 640).raw().toBuffer();
+    const out = await det.run({ input: new ort.Tensor('float32', detectorTensor(det640), [1, 3, 640, 640]) });
+    const f = mainFace(decodeYunet(out as never).map((x) => scaleFace(x, k)))!;
+    return { w: f.w, s: faceSharpness(data, info.width, info.height, f) };
+  }
+  const ok = await measure(0);
+  assert.ok(ok.w >= 48 && ok.w < 112, `rosto de ${ok.w}px`);
+  assert.ok(ok.s >= MIN_SHARPNESS, `rosto pequeno nítido deu ${ok.s}`);
+  const blurred = await measure(2);
+  assert.ok(blurred.s < MIN_SHARPNESS, `rosto pequeno desfocado deu ${blurred.s}`);
+  // Pouca luz (contraste baixo, como em academia): rosto focado continua entrando (antes media ~67 e ficava fora).
+  const dim = await measure(0, 0.45);
+  assert.ok(dim.s >= MIN_SHARPNESS, `rosto focado com pouca luz deu ${dim.s}`);
+  assert.ok((await measure(2, 0.45)).s < MIN_SHARPNESS);
+});
