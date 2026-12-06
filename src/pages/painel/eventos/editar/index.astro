@@ -261,6 +261,20 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
       ev.price_pack > 0 ? `\nFoto avulsa ${formatBRL(ev.price_single)} · todas as suas por ${formatBRL(ev.price_pack)}` : `\nCada foto ${formatBRL(ev.price_single)}`,
       ...(tiersText(ev) ? [`Leve mais, pague menos: ${tiersText(ev)}`] : [])].join('\n');
 
+  /** Antes de publicar: avisa se ainda há envio ou fotos sem reconhecimento (a busca ficaria incompleta). */
+  async function readyToPublish() {
+    if (running || queue.length) return confirm('Ainda há fotos sendo enviadas. Publicar agora mesmo assim? As que faltam entram na galeria assim que terminarem.');
+    if (ev.face_search !== 1) return true;
+    try {
+      const st = await api.faceStatus(ev.id);
+      const pend = st.pending.length;
+      if (!pend && st.face_pack_at) return true;
+      return confirm(
+        `${pend || 'Algumas'} foto${pend === 1 ? '' : 's'} ainda sem reconhecimento facial (a leitura continua sozinha com esta aba aberta).\n\nPublicar agora? A busca por selfie inclui essas fotos assim que a leitura terminar. Para tudo pronto de uma vez, espere a leitura acabar.`,
+      );
+    } catch { return true; }
+  }
+
   const renderHead = () => {
     const st = publicState(ev);
     $('[data-title]').textContent = ev.name;
@@ -281,6 +295,7 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
       b.addEventListener('click', async () => {
         if (confirmMsg && !confirm(confirmMsg)) return;
         if (status === 'publicado' && !photos.some((p) => p.ready)) return toast('Envie ao menos uma foto antes de publicar.', 'error');
+        if (status === 'publicado' && !(await readyToPublish())) return;
         await save({ ...ev, status }, status === 'publicado' ? 'Evento publicado! Agora é só divulgar o link.' : 'Status atualizado.');
       });
       return b;
@@ -420,8 +435,11 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
     if (d.slug !== ev.slug && ev.published_at && !confirm('Mudar o endereço faz o link já divulgado parar de funcionar. Continuar?')) return;
     const price_tiers = checkTiers();
     if (!price_tiers) return toast('Confira o desconto progressivo.', 'error');
+    const turnedOn = ev.face_search !== 1 && (d.face_search === 'on' || d.face_only === 'on');
     await save({ ...ev, ...d, price_tiers, listed: d.listed === 'on', face_only: d.face_only === 'on', face_search: d.face_search === 'on' || d.face_only === 'on' } as unknown as Partial<EventRecord>);
     window.dispatchEvent(new Event('venart:faces-changed'));
+    // Ligou a busca num evento que já tem fotos: começa a leitura sozinho.
+    if (turnedOn && ev.face_search === 1 && photos.some((p) => p.ready)) window.dispatchEvent(new Event('venart:faces-run'));
   });
 
   $('[data-duplicate]').addEventListener('click', async () => {
@@ -705,8 +723,11 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
       // Atualiza o pacote da busca por selfie com os rostos novos.
       if (faceQ.done) await rebuildPack(ev.id).catch((e: Error) => toast(`Índice da busca: ${e.message}`, 'error'));
       renderFaces();
+      const leftovers = faceQ.failed;
       faceQ = null;
       window.dispatchEvent(new Event('venart:faces-changed'));
+      // Fotos que não foram lidas durante o envio: lê agora, sozinho, a partir dos originais.
+      if (leftovers) window.dispatchEvent(new Event('venart:faces-run'));
     }
     wakeLock?.release().catch(() => {});
     wakeLock = null;
@@ -749,6 +770,15 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
     if (already || skippedType) toast([already && `${already} já enviada(s), puladas`, skippedType && `${skippedType} arquivo(s) que não são JPG ignorados`].filter(Boolean).join(' · '));
     if (!items.length) { progress(); return; }
     mode = 'envio';
+    // Busca desligada: oferece ligar agora, para os rostos serem lidos durante o envio (sem etapa depois).
+    if (ev.face_search !== 1 && confirm('A busca por selfie está desligada neste evento.\n\nLigar agora? Os rostos são lidos durante o envio e, ao publicar, os clientes já encontram as fotos com uma selfie.\n\nAo ligar, você confirma que o público do evento foi avisado.')) {
+      try {
+        await api.setFacePublic(ev.id, true, true);
+        ev = { ...ev, face_search: 1 };
+        fill();
+        window.dispatchEvent(new Event('venart:faces-changed'));
+      } catch (e) { toast((e as Error).message, 'error'); }
+    }
     // Busca por selfie ligada no evento: lê os rostos durante o envio, sem etapa extra.
     if (ev.face_search === 1) {
       faceQ = new FaceQueue(renderFaces);
