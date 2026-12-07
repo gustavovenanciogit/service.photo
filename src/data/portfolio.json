@@ -1,6 +1,26 @@
 {
   "photos": [
     {
+      "file": "esportes/futebol-society-chute.jpg",
+      "caption": "Chute no futebol society"
+    },
+    {
+      "file": "eventos-sociais/pedido-casamento-teatro-amazonas.jpg",
+      "caption": "Pedido de casamento com vista para o Teatro Amazonas"
+    },
+    {
+      "file": "esportes/aula-funcional-pb.jpg",
+      "caption": "Aula de treino funcional em preto e branco"
+    },
+    {
+      "file": "esportes/futebol-society-disputa.jpg",
+      "caption": "Disputa de bola no futebol society"
+    },
+    {
+      "file": "eventos-sociais/pedido-casamento-abraco-pb.jpg",
+      "caption": "Casal se abraçando após o pedido de casamento, em preto e branco"
+    },
+    {
       "file": "artes-marciais/jiu-jitsu-queda.jpg",
       "caption": "Queda em campeonato de jiu-jitsu"
     },
