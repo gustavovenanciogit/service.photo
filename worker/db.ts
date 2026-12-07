@@ -186,6 +186,23 @@ const SCHEMA = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS notify_event_email ON notify_requests (event_id, email)`,
   `CREATE INDEX IF NOT EXISTS notify_token ON notify_requests (token)`,
+  // Eventos em outras plataformas (Fotto, Banlek…) divulgados pelo Cartão Digital.
+  `CREATE TABLE IF NOT EXISTS external_events (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    name TEXT NOT NULL,
+    date TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL DEFAULT 'outra',
+    platform_name TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    publish_at TEXT NOT NULL DEFAULT '',
+    listed INTEGER NOT NULL DEFAULT 0,
+    notify_sent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS external_events_slug ON external_events (slug)`,
   `CREATE TABLE IF NOT EXISTS face_consents (
     id TEXT PRIMARY KEY,
     event_id TEXT NOT NULL,

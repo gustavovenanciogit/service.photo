@@ -14,6 +14,8 @@ export interface CartaoFeatured {
   text: string;
   label: string;
   cover: string; // endereço da capa ('' = sem capa)
+  /** Evento em outra plataforma (Fotto, Banlek…): nome dela. */
+  platform?: string;
 }
 
 /** Foto da vitrine (gerada no build a partir do portfólio). */
@@ -71,7 +73,7 @@ const icon = {
 /** Link externo abre em nova aba; link do próprio site, na mesma. */
 const linkAttrs = (url: string) => (/^https?:/.test(url) ? ' target="_blank" rel="noopener"' : '');
 
-export function featuredStatusHtml(f: Pick<CartaoFeatured, 'state' | 'forecast'>, now = Date.now()) {
+export function featuredStatusHtml(f: Pick<CartaoFeatured, 'state' | 'forecast' | 'platform'>, now = Date.now()) {
   if (f.state === 'disponivel')
     return `<p class="flex items-center gap-2 rounded-xl border border-brand/40 bg-brand/10 px-3 py-2.5 text-sm font-semibold text-brand">${icon.check} Fotografias disponíveis</p>`;
   if (f.state === 'encerrado')
@@ -79,7 +81,7 @@ export function featuredStatusHtml(f: Pick<CartaoFeatured, 'state' | 'forecast'>
   const fs = forecastStatus(f.forecast, now);
   const when =
     fs === 'futura'
-      ? `<span class="mt-0.5 block text-xs font-normal text-ink/80">Previsão de publicação: ${esc(forecastLabel(f.forecast))}</span>`
+      ? `<span class="mt-0.5 block text-xs font-normal text-ink/80">${f.platform ? 'Link das fotos liberado em' : 'Previsão de publicação'}: ${esc(forecastLabel(f.forecast))}</span>`
       : fs === 'passou'
         ? '<span class="mt-0.5 block text-xs font-normal text-ink/80">As fotos ainda estão sendo preparadas. Volte em breve.</span>'
         : '';
@@ -161,6 +163,7 @@ export function renderCartao(d: CartaoPublic, now = Date.now()) {
           </div>
           ${f.text ? `<p class="text-sm whitespace-pre-line text-ink/85">${esc(f.text)}</p>` : ''}
           ${featuredStatusHtml(f, now)}
+          ${f.platform ? `<p class="text-[11px] text-muted">Fotos vendidas na plataforma ${esc(f.platform)}.</p>` : ''}
           <a href="/eventos/${esc(f.slug)}" data-track="featured_click" class="btn btn-primary min-h-14 w-full flex-col justify-center gap-0.5 py-3 text-center">
             <span class="text-sm leading-tight font-extrabold tracking-wide uppercase">${esc(featuredLabel(f.name, f.state, f.label))}</span>
             <span class="text-[11px] leading-tight font-medium normal-case opacity-80">${esc(featuredHint(f.state, f.forecast, now))}</span>

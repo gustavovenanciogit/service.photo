@@ -18,6 +18,7 @@
 import { publicState } from '../src/lib/events.ts';
 import { BATCH, emailConfigured, MAX_ATTEMPTS, normalizeEmail, noticeEmail, NOTIFY_CONSENT_VERSION, RETENTION_DAYS } from '../src/lib/notify.ts';
 import { newId } from '../src/lib/crm.ts';
+import { externalState, isExternalId } from '../src/lib/external-events.ts';
 
 export interface NotifyEnv {
   DB: D1Database;
@@ -45,10 +46,19 @@ export async function notifySignup(env: NotifyEnv, slug: string, body: Record<st
   if (!emailConfigured(env)) return json({ error: 'Aviso por e-mail indisponível no momento.' }, 503);
   // Campo-armadilha: invisível para pessoas, robôs costumam preencher.
   if (typeof body?.website === 'string' && body.website.trim()) return json({ ok: true });
-  const e = await getEv(env.DB, 'slug', slug);
-  const state = e ? publicState(e) : 'oculto';
-  if (!e || (state === 'oculto' && e.announced !== 1)) return json({ error: 'Evento não encontrado.' }, 404);
-  if (state !== 'oculto') return json({ ok: true, available: true });
+  let e: { id: string } | null = await getEv(env.DB, 'slug', slug);
+  if (e) {
+    const ev = e as EvRow;
+    const state = publicState(ev);
+    if (state === 'oculto' && ev.announced !== 1) return json({ error: 'Evento não encontrado.' }, 404);
+    if (state !== 'oculto') return json({ ok: true, available: true });
+  } else {
+    // Evento em outra plataforma (Fotto, Banlek…): aviso até o link ser liberado.
+    const x = await env.DB.prepare('SELECT id, url, publish_at FROM external_events WHERE slug = ?').bind(slug).first<{ id: string; url: string; publish_at: string }>();
+    if (!x) return json({ error: 'Evento não encontrado.' }, 404);
+    if (externalState(x) === 'disponivel') return json({ ok: true, available: true });
+    e = x;
+  }
   if (body?.consent !== true) return json({ error: 'Marque a autorização para receber o aviso.' }, 400);
   const email = normalizeEmail(body?.email);
   if (!email) return json({ error: 'Confira o e-mail digitado.' }, 400);
@@ -79,9 +89,21 @@ export async function notifyCancel(env: NotifyEnv, body: Record<string, unknown>
 export async function sendNotices(env: NotifyEnv, eventId: string, origin: string, maxBatches = 3, fetcher: Fetch = fetch) {
   const out = { sent: 0, failed: 0, pending: 0, skipped: '' };
   if (!emailConfigured(env)) return { ...out, skipped: 'nao-configurado' };
-  const e = await getEv(env.DB, 'id', eventId);
-  if (!e || publicState(e) !== 'aberto') return { ...out, skipped: 'nao-publicado' };
-  const mail = noticeEmail({ name: e.name, date: e.date, location: e.location, url: `${origin}/e/${e.slug}` });
+  let mail: ReturnType<typeof noticeEmail>;
+  let counter: string;
+  if (isExternalId(eventId)) {
+    // Outra plataforma: só depois de liberado; o e-mail leva direto para a galeria de lá.
+    const x = await env.DB.prepare('SELECT name, date, location, url, publish_at FROM external_events WHERE id = ?').bind(eventId)
+      .first<{ name: string; date: string; location: string; url: string; publish_at: string }>();
+    if (!x || externalState(x) !== 'disponivel') return { ...out, skipped: 'nao-publicado' };
+    mail = noticeEmail({ name: x.name, date: x.date, location: x.location, url: x.url });
+    counter = 'UPDATE external_events SET notify_sent = notify_sent + ? WHERE id = ?';
+  } else {
+    const e = await getEv(env.DB, 'id', eventId);
+    if (!e || publicState(e) !== 'aberto') return { ...out, skipped: 'nao-publicado' };
+    mail = noticeEmail({ name: e.name, date: e.date, location: e.location, url: `${origin}/e/${e.slug}` });
+    counter = 'UPDATE events SET notify_sent = notify_sent + ? WHERE id = ?';
+  }
   for (let b = 0; b < maxBatches; b++) {
     const stale = new Date(Date.now() - 15 * 60_000).toISOString(); // reserva abandonada (falha no meio)
     const claimed = (
@@ -121,7 +143,7 @@ export async function sendNotices(env: NotifyEnv, eventId: string, origin: strin
     if (ok.length) {
       // Enviado: o e-mail é apagado; fica só a contagem.
       stmts.push(env.DB.prepare(`DELETE FROM notify_requests WHERE id IN (${ok.map(() => '?').join(',')})`).bind(...ok));
-      stmts.push(env.DB.prepare('UPDATE events SET notify_sent = notify_sent + ? WHERE id = ?').bind(ok.length, eventId));
+      stmts.push(env.DB.prepare(counter).bind(ok.length, eventId));
     }
     for (const x of bad)
       stmts.push(
@@ -145,8 +167,13 @@ export async function processNotices(env: NotifyEnv, fetcher: Fetch = fetch) {
     await env.DB
       .prepare(
         `SELECT DISTINCT n.event_id FROM notify_requests n JOIN events e ON e.id = n.event_id
-         WHERE n.status IN ('pending', 'sending') AND e.status = 'publicado' LIMIT 5`,
+         WHERE n.status IN ('pending', 'sending') AND e.status = 'publicado'
+         UNION
+         SELECT DISTINCT n.event_id FROM notify_requests n JOIN external_events x ON x.id = n.event_id
+         WHERE n.status IN ('pending', 'sending') AND x.url != '' AND (x.publish_at = '' OR x.publish_at <= ?)
+         LIMIT 5`,
       )
+      .bind(new Date().toISOString())
       .all<{ event_id: string }>()
   ).results;
   for (const r of rows) await sendNotices(env, r.event_id, (env.SITE_URL || DEFAULT_SITE).replace(/\/$/, ''), 2, fetcher);
@@ -157,7 +184,7 @@ export async function cleanupNotices(db: D1Database, nowMs = Date.now()) {
   const limit = new Date(nowMs - RETENTION_DAYS * 86_400_000).toISOString();
   await db.batch([
     db.prepare('DELETE FROM notify_requests WHERE created_at < ?').bind(limit),
-    db.prepare('DELETE FROM notify_requests WHERE event_id NOT IN (SELECT id FROM events)'),
+    db.prepare('DELETE FROM notify_requests WHERE event_id NOT IN (SELECT id FROM events) AND event_id NOT IN (SELECT id FROM external_events)'),
   ]);
 }
 
@@ -172,13 +199,13 @@ export async function noticesAdminApi(req: Request, env: NotifyEnv, path: string
         )
         .all<{ event_id: string; pending: number; failed: number; error: string }>()
     ).results;
-    const sent = (await env.DB.prepare('SELECT id, notify_sent FROM events WHERE notify_sent > 0').all<{ id: string; notify_sent: number }>()).results;
+    const sent = (await env.DB.prepare('SELECT id, notify_sent FROM events WHERE notify_sent > 0 UNION ALL SELECT id, notify_sent FROM external_events WHERE notify_sent > 0').all<{ id: string; notify_sent: number }>()).results;
     return json({ configured: emailConfigured(env), requests: rows, sent });
   }
   if (path === '/api/cartao/notify' && req.method === 'POST') {
     const body = (await readJson(req)) as { event_id?: string } | null;
     const id = String(body?.event_id ?? '');
-    if (!/^evt_[a-z0-9]{6,30}$/.test(id)) return json({ error: 'Evento inválido.' }, 400);
+    if (!/^(evt|ext)_[a-z0-9]{6,30}$/.test(id)) return json({ error: 'Evento inválido.' }, 400);
     if (!emailConfigured(env)) return json({ error: 'Envio de e-mail não configurado (RESEND_API_KEY e EMAIL_FROM).' }, 503);
     // Pedido manual: dá nova chance aos que falharam.
     await env.DB.prepare("UPDATE notify_requests SET status = 'pending', attempts = 0 WHERE event_id = ? AND status = 'failed'").bind(id).run();

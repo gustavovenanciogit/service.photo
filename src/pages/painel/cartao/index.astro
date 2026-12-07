@@ -59,7 +59,7 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
 
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">
-            <span class="font-medium">Previsão de publicação das fotos</span>
+            <span data-fc-label class="font-medium">Previsão de publicação das fotos</span>
             <input name="forecast" type="datetime-local" class={field} />
             <span class="mt-1 block text-xs text-muted">Horário de Manaus. Vazio = sem previsão (sem contagem regressiva).</span>
           </label>
@@ -82,6 +82,43 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
             <code data-link class="min-w-0 flex-1 truncate text-brand"></code>
             <button type="button" data-copy class="btn btn-outline min-h-9 px-3 text-xs">Copiar</button>
             <a data-open target="_blank" rel="noopener" class="btn btn-outline min-h-9 px-3 text-xs">Abrir</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────── EVENTOS EM OUTRAS PLATAFORMAS ───────── -->
+      <section data-ext class="card space-y-4 p-5 sm:p-6" aria-labelledby="ex-title">
+        <div>
+          <h2 id="ex-title" class="text-2xl font-bold">Eventos em outras plataformas</h2>
+          <p class="text-sm text-muted">
+            Fotos vendidas na Fotto, Banlek ou outra plataforma. Cada evento ganha a página permanente <code>/eventos/…</code> e pode ser o destaque do cartão.
+            Antes do horário de liberação o cliente vê a contagem (e pode pedir aviso por e-mail); o link só aparece no horário.
+          </p>
+        </div>
+        <ul data-ext-list class="divide-y divide-line"></ul>
+        <div data-ext-form class="space-y-3 rounded-2xl border border-line bg-bg-2 p-4">
+          <p data-ext-form-title class="font-semibold">Cadastrar evento</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-sm sm:col-span-2"><span class="font-medium">Nome do evento</span><input name="x_name" maxlength="120" class={field} placeholder="Ex.: Corrida Manaus Run" /></label>
+            <label class="block text-sm"><span class="font-medium">Data</span><input name="x_date" type="date" class={field} /></label>
+            <label class="block text-sm"><span class="font-medium">Local <span class="text-muted">(opcional)</span></span><input name="x_location" maxlength="160" class={field} /></label>
+            <label class="block text-sm"><span class="font-medium">Plataforma</span>
+              <select name="x_platform" class={field}><option value="fotto">Fotto</option><option value="banlek">Banlek</option><option value="outra">Outra…</option></select>
+            </label>
+            <label data-x-other hidden class="block text-sm"><span class="font-medium">Nome da plataforma</span><input name="x_platform_name" maxlength="40" class={field} /></label>
+            <label class="block text-sm sm:col-span-2"><span class="font-medium">Link da galeria do evento na plataforma</span>
+              <input name="x_url" inputmode="url" maxlength="500" class={field} placeholder="https://…" />
+              <span class="mt-1 block text-xs text-muted">Pode deixar vazio e colar depois: enquanto não tiver link, o público vê a página de espera.</span>
+            </label>
+            <label class="block text-sm"><span class="font-medium">Liberar o link em</span>
+              <input name="x_publish_at" type="datetime-local" class={field} />
+              <span class="mt-1 block text-xs text-muted">Horário de Manaus. Vazio = liberado assim que tiver o link.</span>
+            </label>
+            <label class="flex items-start gap-3 self-end text-sm"><input name="x_listed" type="checkbox" class={toggle} /> Mostrar em "Outros eventos"</label>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-ext-save class="btn btn-primary min-h-10 px-5 text-sm">Cadastrar evento</button>
+            <button type="button" data-ext-cancel hidden class="btn btn-outline min-h-10 px-4 text-sm">Cancelar edição</button>
           </div>
         </div>
       </section>
@@ -206,6 +243,9 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
   /** Fotos escolhidas para o carrossel, na ordem do toque. */
   let picked: string[] = [];
   import { publicState, type EventRecord } from '@/lib/events';
+  import { externalState, platformLabel, type ExternalEvent } from '@/lib/external-events';
+  let externals: ExternalEvent[] = [];
+  const selectedExt = () => externals.find((x) => x.id === val('event_id')) ?? null;
 
   const form = document.querySelector<HTMLFormElement>('[data-form]')!;
   const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -250,7 +290,8 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
     picked = c.showcase.photos.filter((k) => catalog.some((p) => p.key === k));
     renderPicks();
     const e = events.find((x) => x.id === c.featured.event_id);
-    f('forecast').value = e ? isoToManaus(e.publish_forecast ?? '') : '';
+    const x = externals.find((y) => y.id === c.featured.event_id);
+    f('forecast').value = e ? isoToManaus(e.publish_forecast ?? '') : x ? isoToManaus(x.publish_at) : '';
   }
 
   const selected = () => events.find((x) => x.id === val('event_id')) ?? null;
@@ -258,11 +299,24 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
   function update() {
     const c = current();
     const e = selected();
+    const x = selectedExt();
     // Info do evento escolhido + link permanente.
     const info = $('[data-ev-info]');
-    info.hidden = !e;
-    $('[data-link-box]').hidden = !e;
-    if (e) {
+    info.hidden = !e && !x;
+    $('[data-link-box]').hidden = !e && !x;
+    if (x) {
+      const st = externalState({ url: x.url, publish_at: manausToISO(c.forecast) });
+      const pl = platformLabel(x);
+      info.textContent = !x.url
+        ? `Evento na ${pl} ainda sem link: o público vê a página de espera até você colar o link em "Eventos em outras plataformas".`
+        : st === 'disponivel'
+          ? `Link liberado: o cartão mostra "Fotografias disponíveis" e o botão leva às fotos na ${pl}.`
+          : `Evento na ${pl}: o público vê a página de espera com a contagem; o link aparece sozinho no horário abaixo (campo "Liberar o link em").`;
+      const link = `${location.origin}/eventos/${x.slug}`;
+      $('[data-link]').textContent = link;
+      $<HTMLAnchorElement>('[data-open]').href = link;
+      f('forecast').disabled = false;
+    } else if (e) {
       const st = publicState(e);
       info.textContent =
         st === 'aberto'
@@ -276,10 +330,12 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
       f('forecast').disabled = st !== 'oculto';
     } else f('forecast').disabled = false;
     $('[data-count="text"]').textContent = `${c.featured.text.length}/${f<HTMLTextAreaElement>('text').maxLength}`;
-    f('label').placeholder = e ? `Automático: ${featuredLabel(e.name, 'preparando')}` : 'Automático: Acompanhe as fotos da …';
+    $('[data-fc-label]').textContent = x ? `Liberar o link da ${platformLabel(x)} em` : 'Previsão de publicação das fotos';
+    const nm = e?.name ?? x?.name;
+    f('label').placeholder = nm ? `Automático: ${featuredLabel(nm, 'preparando')}` : 'Automático: Acompanhe as fotos da …';
     const listed = events.filter((x) => x.listed && (x.status !== 'rascunho' || x.announced === 1 || x.id === c.featured.event_id)).length;
     $('[data-listed]').textContent = `Lista em /eventos os eventos marcados "Mostrar este evento em Outros eventos" na edição do evento (${listed} hoje).`;
-    renderPreview(c, e);
+    renderPreview(c, e, x);
     const dirty = JSON.stringify(c) !== saved;
     $('[data-status]').textContent = dirty ? 'Alterações não salvas' : $('[data-status]').dataset.saved ?? '';
   }
@@ -310,16 +366,19 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
     return (m ? m[1]! : s).replace(/^@+/, '').replace(/[^A-Za-z0-9._]/g, '');
   };
 
-  function renderPreview(c: ReturnType<typeof current>, e: EventRecord | null) {
+  function renderPreview(c: ReturnType<typeof current>, e: EventRecord | null, x: ExternalEvent | null = null) {
     const st = e ? (teaserState(publicState(e), true) ?? 'preparando') : null;
+    const xst = x ? externalState({ url: x.url, publish_at: manausToISO(c.forecast) }) : null;
     const cover = e?.cover_image ? `/f/${e.id}/cover.jpg?v=${encodeURIComponent(e.cover_image)}` : e && st === 'disponivel' && e.cover_photo_id ? `/f/${e.id}/${e.cover_photo_id}/preview.jpg` : '';
     const d: CartaoPublic = {
       name: 'VENART', tagline: 'Fotografia esportiva & comercial',
       headline: c.headline || 'Seus momentos merecem ser encontrados', intro: c.intro, show_past: c.show_past,
       hire: { label: c.hire.label || 'Contratar fotógrafo', url: c.hire.url }, work: { label: c.work.label || 'Conhecer meu trabalho', url: c.work.url },
-      featured: c.featured.active && e && st
-        ? { slug: e.slug, name: e.name, date: e.date, location: e.location, state: st, forecast: st === 'preparando' ? manausToISO(c.forecast) : '', text: c.featured.text.trim(), label: c.featured.label.trim(), cover }
-        : null,
+      featured: c.featured.active && x && xst
+        ? { slug: x.slug, name: x.name, date: x.date, location: x.location, state: xst, forecast: xst === 'preparando' ? manausToISO(c.forecast) : '', text: c.featured.text.trim(), label: c.featured.label.trim(), cover: '', platform: platformLabel(x) }
+        : c.featured.active && e && st
+          ? { slug: e.slug, name: e.name, date: e.date, location: e.location, state: st, forecast: st === 'preparando' ? manausToISO(c.forecast) : '', text: c.featured.text.trim(), label: c.featured.label.trim(), cover }
+          : null,
       showcase: { title: c.showcase.title || 'Últimos trabalhos', always: c.showcase.always, photos: resolveShowcase(c.showcase.photos, catalog) },
       social: { instagram: handle(c.social.instagram, 'instagram'), tiktok: handle(c.social.tiktok, 'tiktok') },
     };
@@ -379,7 +438,10 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
     $('[data-nt-status]').innerHTML = n.configured
       ? '<span class="font-semibold text-brand">Ligado.</span> A página de espera mostra "Avise-me por e-mail".'
       : '<span class="font-semibold text-amber-200">Desligado:</span> falta configurar o envio (segredos <code>RESEND_API_KEY</code> e <code>EMAIL_FROM</code> na Cloudflare). Enquanto isso, o formulário não aparece para o público.';
-    const byId = new Map(events.map((e) => [e.id, e]));
+    const byId = new Map<string, { name: string; open: boolean }>([
+      ...events.map((e) => [e.id, { name: e.name, open: publicState(e) === 'aberto' }] as const),
+      ...externals.map((x) => [x.id, { name: x.name, open: externalState(x) === 'disponivel' }] as const),
+    ]);
     const sent = new Map(n.sent.map((s) => [s.id, s.notify_sent]));
     const ids = [...new Set([...n.requests.map((r) => r.event_id), ...sent.keys()])].filter((id) => byId.has(id));
     $('[data-nt-list]').replaceChildren(
@@ -403,7 +465,7 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
           er.textContent = `Última falha do serviço de e-mail: ${r.error}`;
           li.append(er);
         }
-        if (n.configured && publicState(e) === 'aberto' && (r?.pending || r?.failed)) {
+        if (n.configured && e.open && (r?.pending || r?.failed)) {
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'btn btn-outline min-h-9 px-3 text-xs';
@@ -428,16 +490,12 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
   }
 
   async function load() {
-    const [cfg, evs] = await Promise.all([api.cartao(), api.events()]);
+    const [cfg, evs, exts] = await Promise.all([api.cartao(), api.events(), api.externals()]);
     events = evs.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created_at.localeCompare(a.created_at));
-    const sel = f<HTMLSelectElement>('event_id');
-    for (const e of events) {
-      const o = document.createElement('option');
-      o.value = e.id;
-      o.textContent = `${e.name} — ${formatDay(e.date) || 'sem data'} (${STATUS[e.status] ?? e.status})`;
-      sel.append(o);
-    }
+    externals = exts;
+    renderOptions();
     fill(cfg.config);
+    renderExternals();
     saved = JSON.stringify(current());
     renderAnnounced();
     void renderNotices();
@@ -445,6 +503,134 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
     $('[data-main]').hidden = false;
     update();
   }
+
+  /** Seletor do destaque: eventos da Venart e eventos em outras plataformas. */
+  function renderOptions() {
+    const sel = f<HTMLSelectElement>('event_id');
+    const keep = sel.value;
+    const group = (label: string, opts: [string, string][]) => {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      for (const [v, t] of opts) g.append(new Option(t, v));
+      return g;
+    };
+    sel.replaceChildren(
+      new Option('Escolha um evento…', ''),
+      group('Eventos da Venart', events.map((e) => [e.id, `${e.name} — ${formatDay(e.date) || 'sem data'} (${STATUS[e.status] ?? e.status})`])),
+      ...(externals.length ? [group('Em outras plataformas', externals.map((x) => [x.id, `${x.name} — ${formatDay(x.date)} (${platformLabel(x)})`]))] : []),
+    );
+    sel.value = keep;
+  }
+
+  // ───────── Eventos em outras plataformas ─────────
+  const xf = (n: string) => f(`x_${n}`);
+  let editing = '';
+  function resetExtForm(x?: ExternalEvent) {
+    editing = x?.id ?? '';
+    xf('name').value = x?.name ?? '';
+    xf('date').value = x?.date ?? '';
+    xf('location').value = x?.location ?? '';
+    f<HTMLSelectElement>('x_platform').value = x?.platform ?? 'fotto';
+    xf('platform_name').value = x?.platform_name ?? '';
+    xf('url').value = x?.url ?? '';
+    xf('publish_at').value = x ? isoToManaus(x.publish_at) : '';
+    xf('listed').checked = x?.listed ?? true;
+    $('[data-x-other]').hidden = f<HTMLSelectElement>('x_platform').value !== 'outra';
+    $('[data-ext-form-title]').textContent = x ? `Editar: ${x.name}` : 'Cadastrar evento';
+    $('[data-ext-save]').textContent = x ? 'Salvar alterações' : 'Cadastrar evento';
+    $('[data-ext-cancel]').hidden = !x;
+  }
+  const extStatus = (x: ExternalEvent) =>
+    !x.url ? 'sem link (página de espera)' : externalState(x) === 'disponivel' ? 'link liberado' : `libera em ${formatDay(isoToManaus(x.publish_at).slice(0, 10))} às ${isoToManaus(x.publish_at).slice(11, 16)}`;
+  function renderExternals() {
+    const ul = $('[data-ext-list]');
+    if (!externals.length) return void (ul.innerHTML = '<li class="py-2 text-sm text-muted">Nenhum evento cadastrado ainda.</li>');
+    ul.replaceChildren(
+      ...externals.map((x) => {
+        const li = document.createElement('li');
+        li.className = 'flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm';
+        const info = document.createElement('div');
+        info.className = 'min-w-0';
+        const t = document.createElement('p');
+        t.className = 'font-medium';
+        t.textContent = `${x.name} · ${formatDay(x.date)}`;
+        const s = document.createElement('p');
+        s.className = 'text-xs text-muted';
+        s.textContent = `${platformLabel(x)} · ${extStatus(x)} · /eventos/${x.slug}`;
+        info.append(t, s);
+        const btns = document.createElement('div');
+        btns.className = 'flex flex-wrap gap-2';
+        const mk = (label: string, fn: () => void) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-outline min-h-9 px-3 text-xs';
+          b.textContent = label;
+          b.addEventListener('click', fn);
+          return b;
+        };
+        btns.append(
+          mk('Destacar no cartão', () => {
+            f<HTMLSelectElement>('event_id').value = x.id;
+            f('forecast').value = isoToManaus(x.publish_at);
+            f('active').checked = true;
+            update();
+            document.getElementById('ft-title')?.scrollIntoView({ behavior: 'smooth' });
+            toast('Escolhido como destaque. Clique em Salvar para publicar no cartão.');
+          }),
+          mk('Editar', () => {
+            resetExtForm(x);
+            $('[data-ext-form]').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }),
+          mk('Excluir', async () => {
+            if (val('event_id') === x.id && checked('active')) return toast('Este é o destaque do cartão. Troque ou desative o destaque antes.', 'error');
+            if (!confirm(`Excluir "${x.name}"? O link /eventos/${x.slug} deixa de funcionar e os pedidos de aviso por e-mail dele são apagados.`)) return;
+            try {
+              await api.deleteExternal(x.id);
+              externals = externals.filter((y) => y.id !== x.id);
+              renderExternals();
+              renderOptions();
+              toast('Evento excluído.');
+            } catch (err) {
+              toast((err as Error).message, 'error');
+            }
+          }),
+        );
+        li.append(info, btns);
+        return li;
+      }),
+    );
+  }
+  f<HTMLSelectElement>('x_platform').addEventListener('change', () => ($('[data-x-other]').hidden = f<HTMLSelectElement>('x_platform').value !== 'outra'));
+  // Enter num campo do cadastro não salva o cartão inteiro.
+  $('[data-ext]').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault();
+  });
+  $('[data-ext-cancel]').addEventListener('click', () => resetExtForm());
+  $('[data-ext-save]').addEventListener('click', async () => {
+    const body = {
+      name: xf('name').value, date: xf('date').value, location: xf('location').value, platform: f<HTMLSelectElement>('x_platform').value,
+      platform_name: xf('platform_name').value, url: xf('url').value, publish_at: xf('publish_at').value, listed: xf('listed').checked,
+      ...(editing ? { slug: externals.find((y) => y.id === editing)?.slug } : {}),
+    };
+    const btn = $<HTMLButtonElement>('[data-ext-save]');
+    btn.disabled = true;
+    try {
+      const saved = editing ? await api.updateExternal(editing, body) : await api.createExternal(body);
+      externals = editing ? externals.map((y) => (y.id === saved.id ? saved : y)) : [saved, ...externals];
+      // Se é o destaque, a previsão do cartão acompanha o horário de liberação.
+      if (val('event_id') === saved.id) f('forecast').value = isoToManaus(saved.publish_at);
+      toast(editing ? 'Evento atualizado.' : `Evento cadastrado: /eventos/${saved.slug}`);
+      resetExtForm();
+      renderExternals();
+      renderOptions();
+      update();
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  resetExtForm();
 
   let prevEvent = '';
   form.addEventListener('focusin', (e) => {
@@ -456,9 +642,10 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
       // Guarda a previsão digitada do evento anterior e mostra a do novo.
       if (prevEvent) forecasts.set(prevEvent, val('forecast'));
       const ev = selected();
-      f('forecast').value = ev ? (forecasts.get(ev.id) ?? isoToManaus(ev.publish_forecast ?? '')) : '';
+      const xe = selectedExt();
+      f('forecast').value = ev ? (forecasts.get(ev.id) ?? isoToManaus(ev.publish_forecast ?? '')) : xe ? (forecasts.get(xe.id) ?? isoToManaus(xe.publish_at)) : '';
       prevEvent = val('event_id');
-      if (ev && !checked('active')) f('active').checked = true;
+      if ((ev || xe) && !checked('active')) f('active').checked = true;
     }
     update();
   });
@@ -488,6 +675,12 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
       if (ev) {
         ev.announced = 1;
         ev.publish_forecast = manausToISO(c.forecast);
+      }
+      // Evento em outra plataforma: a previsão salva é o horário de liberação do link.
+      const xe = externals.find((x) => x.id === r.config.featured.event_id);
+      if (xe) {
+        xe.publish_at = manausToISO(c.forecast);
+        renderExternals();
       }
       fill(r.config);
       saved = JSON.stringify(current());
