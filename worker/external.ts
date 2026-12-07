@@ -8,7 +8,9 @@
  *   DELETE /api/cartao/external/:id    → exclui (e apaga pedidos de aviso por e-mail dele)
  * O link da outra plataforma só sai para o público a partir de "liberar o link em" (publicView).
  */
-import { externalState, isExternalId, parseExternal, platformLabel, type ExternalEvent, type ExternalInput } from '../src/lib/external-events.ts';
+import { externalCoverUrl, externalState, isExternalId, parseExternal, platformLabel, type ExternalEvent, type ExternalInput } from '../src/lib/external-events.ts';
+import { imageKind } from '../src/lib/site-content.ts';
+import { jpegSize } from '../src/lib/jpeg.ts';
 import { newId } from '../src/lib/crm.ts';
 
 type Json = (data: unknown, status?: number, headers?: Record<string, string>) => Response;
@@ -37,10 +39,47 @@ export function publicView(e: ExternalEvent, now = Date.now()) {
     forecast: state === 'preparando' ? e.publish_at : '',
     platform: platformLabel(e),
     url: state === 'disponivel' ? e.url : '',
+    cover: externalCoverUrl(e),
   };
 }
 
-export async function externalAdminApi(req: Request, db: D1Database, path: string, json: Json, readJson: (r: Request) => Promise<unknown>) {
+const coverKey = (id: string) => `external/${id}/cover.jpg`;
+
+/** /f/x/:id/cover.jpg — capa pública (o evento externo é sempre público). */
+export async function serveExternalCover(db: D1Database, bucket: R2Bucket | undefined, path: string) {
+  const m = /^\/f\/x\/(ext_[a-z0-9]{6,30})\/cover\.jpg$/.exec(path);
+  if (!m || !bucket) return null;
+  const e = await getExternal(db, m[1]!);
+  const obj = e?.cover ? await bucket.get(coverKey(e.id)) : null;
+  if (!obj) return new Response('Não encontrado', { status: 404 });
+  return new Response(obj.body, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' } });
+}
+
+export async function externalAdminApi(req: Request, db: D1Database, path: string, json: Json, readJson: (r: Request) => Promise<unknown>, bucket?: R2Bucket) {
+  // Capa: PUT (JPG até 3 MB / 2400 px) e DELETE.
+  const cov = /^\/api\/cartao\/external\/(ext_[a-z0-9]{6,30})\/cover$/.exec(path);
+  if (cov) {
+    const e = await getExternal(db, cov[1]!);
+    if (!e) return json({ error: 'Evento não encontrado.' }, 404);
+    if (!bucket) return json({ error: 'Armazenamento (R2) não configurado.' }, 503);
+    const t = new Date().toISOString();
+    if (req.method === 'PUT') {
+      const bytes = new Uint8Array(await req.arrayBuffer());
+      if (!bytes.length || bytes.length > 3_000_000) return json({ error: 'Capa vazia ou grande demais (máx. 3 MB).' }, 413);
+      const dims = imageKind(bytes) === 'jpg' ? jpegSize(bytes) : null;
+      if (!dims) return json({ error: 'Envie a capa em JPG.' }, 415);
+      if (Math.max(dims.width, dims.height) > 2400) return json({ error: 'Capa grande demais (máx. 2400 px).' }, 422);
+      await bucket.put(coverKey(e.id), bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+      await db.prepare('UPDATE external_events SET cover = ?, updated_at = ? WHERE id = ?').bind(t, t, e.id).run();
+      return json(await getExternal(db, e.id));
+    }
+    if (req.method === 'DELETE') {
+      await bucket.delete(coverKey(e.id));
+      await db.prepare("UPDATE external_events SET cover = '', updated_at = ? WHERE id = ?").bind(t, e.id).run();
+      return json(await getExternal(db, e.id));
+    }
+    return json({ error: 'Não encontrado.' }, 404);
+  }
   if (path === '/api/cartao/external') {
     if (req.method === 'GET') return json(await listExternal(db));
     if (req.method === 'POST') {
@@ -64,6 +103,7 @@ export async function externalAdminApi(req: Request, db: D1Database, path: strin
       return json(await getExternal(db, id));
     }
     if (req.method === 'DELETE') {
+      await bucket?.delete(coverKey(id));
       await db.batch([db.prepare('DELETE FROM notify_requests WHERE event_id = ?').bind(id), db.prepare('DELETE FROM external_events WHERE id = ?').bind(id)]);
       return json({ ok: true });
     }

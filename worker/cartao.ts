@@ -68,7 +68,7 @@ export async function cartaoPublicApi(env: EventsEnv, json: Json) {
     const x = await getExternal(env.DB, id);
     if (x) {
       const v = publicView(x);
-      featured = { slug: v.slug, name: v.name, date: v.date, location: v.location, state: v.state, forecast: v.forecast, text: cfg.featured.text, label: cfg.featured.label, cover: '', platform: v.platform };
+      featured = { slug: v.slug, name: v.name, date: v.date, location: v.location, state: v.state, forecast: v.forecast, text: cfg.featured.text, label: cfg.featured.label, cover: v.cover, platform: v.platform };
     }
   } else if (id) {
     const e = await getEvent(env.DB, id);
@@ -97,7 +97,7 @@ export async function eventoPublicApi(env: EventsEnv, slug: string, admin: boole
       {
         event: {
           slug: v.slug, name: v.name, date: v.date, location: v.location, state: v.state, forecast: v.forecast,
-          text: isFeatured ? cfg.featured.text : '', cover: '', photo_count: 0, face_search: false, face_only: false,
+          text: isFeatured ? cfg.featured.text : '', cover: v.cover, photo_count: 0, face_search: false, face_only: false,
           external: { platform: v.platform, url: v.url },
         },
         notify: v.state === 'preparando' && emailConfigured(env),
@@ -153,7 +153,7 @@ export async function eventosListApi(env: EventsEnv, json: Json) {
   // Eventos em outras plataformas marcados para aparecer.
   for (const x of (await listExternal(env.DB)).filter((x) => x.listed)) {
     const v = publicView(x);
-    events.push({ slug: v.slug, name: v.name, date: v.date, location: v.location, state: v.state, cover: '', platform: v.platform });
+    events.push({ slug: v.slug, name: v.name, date: v.date, location: v.location, state: v.state, cover: v.cover, platform: v.platform });
   }
   events.sort((a, b) => b.date.localeCompare(a.date));
   return json({ events, enabled: true }, 200, { 'Cache-Control': 'no-cache' });
@@ -250,6 +250,8 @@ function externalPage(page: Response, url: URL, v: ReturnType<typeof publicView>
     .on('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]', { element: (el) => void el.setAttribute('content', desc) })
     .on('meta[property="og:url"]', { element: (el) => void el.setAttribute('content', `${url.origin}/eventos/${v.slug}`) })
     .on('link[rel="canonical"]', { element: (el) => void el.setAttribute('href', `${url.origin}/eventos/${v.slug}`) })
+    .on('meta[property="og:image"], meta[name="twitter:image"]', { element: (el) => void (v.cover && el.setAttribute('content', `${url.origin}${v.cover}`)) })
+    .on('meta[property="og:image:width"], meta[property="og:image:height"]', { element: (el) => void (v.cover && el.remove()) })
     .transform(page);
   const r = new Response(out.body, out);
   r.headers.set('Cache-Control', 'no-cache');

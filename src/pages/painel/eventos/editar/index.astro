@@ -240,6 +240,7 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
   import { photoLabel, publicState, saleEndsAt, type EventPhoto, type EventRecord } from '@/lib/events';
   import { formatDateBR } from '@/lib/proposal';
   import { formatBRL } from '@/lib/whatsapp';
+  import { coverJpeg } from '@/lib/cover-image';
   import { MAX_TIERS, parseTiers, tiersText, type PriceTier } from '@/lib/pricing';
   import { selectionPrice as priceOf } from '@/lib/events';
   import { loadWatermarkJob, makeVariants, type WatermarkJob } from '@/lib/watermark';
@@ -537,21 +538,6 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-3 text-
     $<HTMLInputElement>('[data-cover-y]').value = String(y ?? 50);
   }
   /** Reduz a imagem para no máx. 2000 px e converte em JPG (no aparelho, antes de enviar). */
-  async function coverJpeg(file: File) {
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    try {
-      const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(bmp.width * k);
-      c.height = Math.round(bmp.height * k);
-      const x = c.getContext('2d')!;
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(bmp, 0, 0, c.width, c.height);
-      return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Falha ao preparar a capa.'))), 'image/jpeg', 0.86));
-    } finally {
-      bmp.close();
-    }
-  }
   $<HTMLInputElement>('[data-cover-file]').addEventListener('change', async (e) => {
     const input = e.target as HTMLInputElement;
     const f = input.files?.[0];

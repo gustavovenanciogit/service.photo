@@ -21,7 +21,7 @@ import { facesApi, publicFaceSearch } from './faces.ts';
 import { store } from '../src/config/store.ts';
 import { couponCheckApi, couponsAdminApi } from './coupons.ts';
 import { publicState } from '../src/lib/events.ts';
-import { externalAdminApi } from './external.ts';
+import { externalAdminApi, serveExternalCover } from './external.ts';
 import { cleanupNotices, noticesAdminApi, notifyCancel, notifySignup, processNotices } from './notify.ts';
 import { cartaoAdminApi, cartaoPublicApi, eventoPublicApi, eventosListApi, serveEventoPage } from './cartao.ts';
 import { eventsApi, faceSearchEvent, getBySlug, publicEventApi, purgeExpired, serveEventPage, servePhoto } from './events.ts';
@@ -395,7 +395,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (r) return r;
   }
   if (path === '/api/cartao/external' || path.startsWith('/api/cartao/external/')) {
-    const r = await externalAdminApi(req, env.DB, path, json, (rq) => readJson(rq));
+    const r = await externalAdminApi(req, env.DB, path, json, (rq) => readJson(rq), env.PHOTOS);
     if (r) return r;
   }
   if (path === '/api/cartao' || path.startsWith('/api/cartao/')) return cartaoAdminApi(req, env, path, json, (r) => readJson(r));
@@ -508,6 +508,9 @@ export default {
       // Loja de fotos: imagens com marca d'água e página do evento.
       if (path.startsWith('/f/') && (req.method === 'GET' || req.method === 'HEAD')) {
         await db.ensureSchema(env.DB);
+        // Capa de evento em outra plataforma (Cartão Digital).
+        const xc = path.startsWith('/f/x/') ? await serveExternalCover(env.DB, env.PHOTOS, path) : null;
+        if (xc) return xc;
         return await servePhoto(env, path, await isLoggedIn(req, env), url);
       }
       if (path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) {
