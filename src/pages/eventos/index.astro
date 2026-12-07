@@ -31,7 +31,7 @@ import { site } from '@/config/site';
   import { formatDay, type TeaserState } from '@/lib/cartao';
   import { esc } from '@/lib/cartao-view';
 
-  type Item = { slug: string; name: string; date: string; location: string; state: TeaserState; cover: string };
+  type Item = { slug: string; name: string; date: string; location: string; state: TeaserState; cover: string; platform?: string };
   const msg = document.querySelector<HTMLElement>('[data-msg]')!;
   const ul = document.querySelector<HTMLElement>('[data-items]')!;
   const badge: Record<TeaserState, string> = {
@@ -53,7 +53,7 @@ import { site } from '@/config/site';
             <span class="min-w-0 flex-1">
               <span class="block truncate font-semibold text-ink">${esc(e.name)}</span>
               <span class="block truncate text-xs text-muted">${esc([formatDay(e.date), e.location].filter(Boolean).join(' · '))}</span>
-              <span class="mt-1 inline-block">${badge[e.state]}</span>
+              <span class="mt-1 inline-flex flex-wrap gap-1">${badge[e.state]}${e.platform ? `<span class="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-ink/80">na ${esc(e.platform)}</span>` : ''}</span>
             </span>
           </a></li>`,
         )

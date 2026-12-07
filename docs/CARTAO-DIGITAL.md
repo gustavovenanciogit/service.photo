@@ -5,6 +5,24 @@
 2. Em **Evento em destaque**, escolha o evento, a previsão de publicação (horário de Manaus) e, se quiser, um texto. Marque **Destaque ativo** e clique em **Salvar**. Vale na hora, sem deploy.
 3. Gere o QR Code uma única vez em **QR Codes → Cartão digital (link fixo)**. Ele aponta para `/cartao` e nunca muda.
 
+## Eventos em outras plataformas (Fotto, Banlek…)
+Em **Cartão Digital → Eventos em outras plataformas** você cadastra:
+- o nome, a data e o local do evento;
+- a plataforma;
+- o **link da galeria** lá;
+- o horário em que o link é **liberado** (horário de Manaus).
+
+Cada evento ganha a página permanente `/eventos/<endereço>`, pode ser o **destaque do cartão** ("Destacar no cartão") e pode aparecer em "Outros eventos".
+
+**Antes do horário:**
+- o cliente vê a página de espera, com a contagem regressiva;
+- pode pedir o aviso por e-mail;
+- o link **não** é enviado ao navegador.
+
+**No horário,** a página passa a mostrar "Fotografias disponíveis" e o botão **"Encontrar minhas fotos na Fotto"**, que abre a galeria em nova aba. Quem pediu o aviso recebe o e-mail com o link, na tarefa que roda a cada 10 minutos.
+
+**Sem link cadastrado,** a página fica em espera até você colar o link.
+
 ## Sem evento em destaque: vitrine e redes sociais
 Quando o destaque está desligado, o cartão mostra:
 - Um **carrossel** com fotos do seu portfólio. Ele passa sozinho a cada 4 segundos, aceita arrastar com o dedo e fica parado para quem configurou o celular com menos movimento.

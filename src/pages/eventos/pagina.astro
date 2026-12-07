@@ -127,7 +127,7 @@ import { NOTIFY_CONSENT_TEXT } from '@/lib/notify';
   import { countdown, forecastLabel, forecastStatus, formatDay, type TeaserState } from '@/lib/cartao';
 
   type Data = {
-    event: { slug: string; name: string; date: string; location: string; state: TeaserState; forecast: string; text: string; cover: string; photo_count: number; face_search: boolean; face_only: boolean };
+    event: { slug: string; name: string; date: string; location: string; state: TeaserState; forecast: string; text: string; cover: string; photo_count: number; face_search: boolean; face_only: boolean; external?: { platform: string; url: string } };
     show_past: boolean;
     preview: boolean;
     notify: boolean;
@@ -171,15 +171,20 @@ import { NOTIFY_CONSENT_TEXT } from '@/lib/notify';
     $('[data-cd="seconds"]').textContent = String(c.seconds).padStart(2, '0');
   }
 
+  let external = false;
   function showForecast(forecast: string) {
     const fs = forecastStatus(forecast);
-    $('[data-forecast]').textContent = fs === 'nenhuma' ? 'A previsão de publicação será informada em breve.' : `Previsão de publicação: ${forecastLabel(forecast)} (horário de Manaus).`;
+    $('[data-forecast]').textContent =
+      fs === 'nenhuma'
+        ? external ? 'O link das fotos será informado em breve.' : 'A previsão de publicação será informada em breve.'
+        : `${external ? 'O link das fotos será liberado' : 'Previsão de publicação'}: ${forecastLabel(forecast)} (horário de Manaus).`;
     $('[data-passed]').hidden = fs !== 'passou';
     $('[data-countdown]').hidden = fs !== 'futura';
   }
 
   function render(d: Data) {
     const e = d.event;
+    external = !!e.external;
     document.title = `${e.name} — Fotos | Venart`;
     $('[data-loading]').hidden = true;
     $('[data-content]').hidden = false;
@@ -205,6 +210,14 @@ import { NOTIFY_CONSENT_TEXT } from '@/lib/notify';
         timer = window.setInterval(() => tick(e.forecast), 1000);
       }
       renderNotify(d.notify);
+    } else if (e.state === 'disponivel' && e.external) {
+      // Fotos em outra plataforma (Fotto, Banlek…): botão leva direto para a galeria de lá.
+      const a = $<HTMLAnchorElement>('[data-gallery]');
+      a.href = e.external.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = `Encontrar minhas fotos na ${e.external.platform}`;
+      $('[data-avail-info]').textContent = `As fotos deste evento estão na plataforma ${e.external.platform}. O botão abre a galeria do evento lá.`;
     } else if (e.state === 'disponivel') {
       $<HTMLAnchorElement>('[data-gallery]').href = `/e/${encodeURIComponent(e.slug)}`;
       const parts = [

@@ -58,7 +58,9 @@ export const getBySlug = async (db: D1Database, slug: string) =>
   toEvent(await db.prepare('SELECT * FROM events WHERE slug = ?').bind(slug).first<EventRow>());
 
 const slugTaken = async (db: D1Database, slug: string, exceptId = '') =>
-  !!(await db.prepare('SELECT 1 FROM events WHERE slug = ? AND id != ?').bind(slug, exceptId).first());
+  !!(await db.prepare('SELECT 1 FROM events WHERE slug = ? AND id != ?').bind(slug, exceptId).first()) ||
+  // /eventos/<endereço> é compartilhado com os eventos de outras plataformas (Cartão Digital).
+  !!(await db.prepare('SELECT 1 FROM external_events WHERE slug = ?').bind(slug).first());
 
 const recount = (db: D1Database, eventId: string) =>
   db

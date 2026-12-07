@@ -127,7 +127,8 @@ export function parseCartao(input: unknown, fallback = defaultCartao()): Result<
     return { ok: true, value: { label: text(x.label, LIMITS.buttonLabel) || def.label, url } };
   };
   const event_id = String(f.event_id ?? '');
-  if (event_id && !/^evt_[a-z0-9]{6,30}$/.test(event_id)) return { ok: false, error: 'Evento inválido.' };
+  // evt_… = evento da Venart; ext_… = evento em outra plataforma (Fotto, Banlek…).
+  if (event_id && !/^(evt|ext)_[a-z0-9]{6,30}$/.test(event_id)) return { ok: false, error: 'Evento inválido.' };
   const active = f.active === true && !!event_id;
   if (f.active === true && !event_id) return { ok: false, error: 'Escolha o evento em destaque (ou desative o destaque).' };
   const hire = btn(o.hire, 'Contratar fotógrafo', fallback.hire);

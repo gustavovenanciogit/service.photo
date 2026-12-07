@@ -21,6 +21,7 @@ import { facesApi, publicFaceSearch } from './faces.ts';
 import { store } from '../src/config/store.ts';
 import { couponCheckApi, couponsAdminApi } from './coupons.ts';
 import { publicState } from '../src/lib/events.ts';
+import { externalAdminApi } from './external.ts';
 import { cleanupNotices, noticesAdminApi, notifyCancel, notifySignup, processNotices } from './notify.ts';
 import { cartaoAdminApi, cartaoPublicApi, eventoPublicApi, eventosListApi, serveEventoPage } from './cartao.ts';
 import { eventsApi, faceSearchEvent, getBySlug, publicEventApi, purgeExpired, serveEventPage, servePhoto } from './events.ts';
@@ -391,6 +392,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === '/api/coupons' || path.startsWith('/api/coupons/')) return couponsAdminApi(req, env, path, url, json, (r) => readJson(r));
   if (path === '/api/cartao/notices' || path === '/api/cartao/notify') {
     const r = await noticesAdminApi(req, env, path, json, (rq) => readJson(rq));
+    if (r) return r;
+  }
+  if (path === '/api/cartao/external' || path.startsWith('/api/cartao/external/')) {
+    const r = await externalAdminApi(req, env.DB, path, json, (rq) => readJson(rq));
     if (r) return r;
   }
   if (path === '/api/cartao' || path.startsWith('/api/cartao/')) return cartaoAdminApi(req, env, path, json, (r) => readJson(r));

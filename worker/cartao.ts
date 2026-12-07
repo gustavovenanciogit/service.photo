@@ -20,6 +20,8 @@ import { site } from '../src/config/site.ts';
 import { messages, whatsappLink } from '../src/lib/whatsapp.ts';
 import { getBySlug, getEvent, type EventsEnv } from './events.ts';
 import { emailConfigured } from '../src/lib/notify.ts';
+import { getExternal, getExternalBySlug, listExternal, publicView } from './external.ts';
+import { isExternalId } from '../src/lib/external-events.ts';
 
 type Json = (data: unknown, status?: number, headers?: Record<string, string>) => Response;
 
@@ -60,10 +62,21 @@ function featuredOf(e: Teaser, cfg: CartaoConfig, admin: boolean): CartaoFeature
 
 export async function cartaoPublicApi(env: EventsEnv, json: Json) {
   const cfg = await getCartao(env.DB);
-  const e = cfg.featured.active && cfg.featured.event_id ? await getEvent(env.DB, cfg.featured.event_id) : null;
+  const id = cfg.featured.active ? cfg.featured.event_id : '';
+  let featured: CartaoFeatured | null = null;
+  if (isExternalId(id)) {
+    const x = await getExternal(env.DB, id);
+    if (x) {
+      const v = publicView(x);
+      featured = { slug: v.slug, name: v.name, date: v.date, location: v.location, state: v.state, forecast: v.forecast, text: cfg.featured.text, label: cfg.featured.label, cover: '', platform: v.platform };
+    }
+  } else if (id) {
+    const e = await getEvent(env.DB, id);
+    featured = e ? featuredOf(e as Teaser, cfg, false) : null;
+  }
   const out: CartaoApi = {
     name: site.shortName, tagline: site.tagline, headline: cfg.headline, intro: cfg.intro, show_past: cfg.show_past,
-    hire: cfg.hire, work: cfg.work, featured: e ? featuredOf(e as Teaser, cfg, false) : null,
+    hire: cfg.hire, work: cfg.work, featured,
     // As fotos da vitrine são do portfólio do site: a página converte as chaves em endereços.
     showcase: { title: cfg.showcase.title, always: cfg.showcase.always, files: cfg.showcase.photos },
     social: cfg.social,
@@ -73,8 +86,30 @@ export async function cartaoPublicApi(env: EventsEnv, json: Json) {
 
 export async function eventoPublicApi(env: EventsEnv, slug: string, admin: boolean, json: Json) {
   const e = (await getBySlug(env.DB, slug)) as (EventRecord & Teaser) | null;
-  const state = e ? stateOf(e) : null;
-  if (!e || (!state && !admin)) return json({ error: 'Evento não encontrado.' }, 404);
+  if (!e) {
+    // Evento em outra plataforma (Fotto, Banlek…): mesmo formato; o link só depois de liberado.
+    const x = await getExternalBySlug(env.DB, slug);
+    if (!x) return json({ error: 'Evento não encontrado.' }, 404);
+    const cfg = await getCartao(env.DB);
+    const v = publicView(x);
+    const isFeatured = cfg.featured.active && cfg.featured.event_id === x.id;
+    return json(
+      {
+        event: {
+          slug: v.slug, name: v.name, date: v.date, location: v.location, state: v.state, forecast: v.forecast,
+          text: isFeatured ? cfg.featured.text : '', cover: '', photo_count: 0, face_search: false, face_only: false,
+          external: { platform: v.platform, url: v.url },
+        },
+        notify: v.state === 'preparando' && emailConfigured(env),
+        show_past: cfg.show_past,
+        preview: false,
+      },
+      200,
+      { 'Cache-Control': 'no-cache' },
+    );
+  }
+  const state = stateOf(e);
+  if (!state && !admin) return json({ error: 'Evento não encontrado.' }, 404);
   const cfg = await getCartao(env.DB);
   const s = state ?? 'preparando';
   const isFeatured = cfg.featured.active && cfg.featured.event_id === e.id;
@@ -111,10 +146,16 @@ export async function eventosListApi(env: EventsEnv, json: Json) {
       )
       .all<Teaser>()
   ).results;
-  const events = rows.flatMap((e) => {
+  const events: { slug: string; name: string; date: string; location: string; state: string; cover: string; platform?: string }[] = rows.flatMap((e) => {
     const state = stateOf(e);
     return state ? [{ slug: e.slug, name: e.name, date: e.date, location: e.location, state, cover: coverUrl(e, state) }] : [];
   });
+  // Eventos em outras plataformas marcados para aparecer.
+  for (const x of (await listExternal(env.DB)).filter((x) => x.listed)) {
+    const v = publicView(x);
+    events.push({ slug: v.slug, name: v.name, date: v.date, location: v.location, state: v.state, cover: '', platform: v.platform });
+  }
+  events.sort((a, b) => b.date.localeCompare(a.date));
   return json({ events, enabled: true }, 200, { 'Cache-Control': 'no-cache' });
 }
 
@@ -130,7 +171,11 @@ export async function cartaoAdminApi(req: Request, env: EventsEnv, path: string,
     if (!fc.ok) return json({ error: fc.error }, 400);
     const now = new Date().toISOString();
     const stmts: D1PreparedStatement[] = [];
-    if (cfg.featured.event_id) {
+    if (isExternalId(cfg.featured.event_id)) {
+      // Evento em outra plataforma: a "previsão" é o horário em que o link é liberado.
+      if (!(await getExternal(db, cfg.featured.event_id))) return json({ error: 'Evento não encontrado.' }, 404);
+      stmts.push(db.prepare('UPDATE external_events SET publish_at = ?, updated_at = ? WHERE id = ?').bind(fc.value, now, cfg.featured.event_id));
+    } else if (cfg.featured.event_id) {
       const e = await getEvent(db, cfg.featured.event_id);
       if (!e) return json({ error: 'Evento não encontrado.' }, 404);
       // O evento escolhido ganha a página permanente de espera (antes de publicar) e a previsão.
@@ -160,7 +205,12 @@ export async function cartaoAdminApi(req: Request, env: EventsEnv, path: string,
 /** /eventos/:slug — página estática com título, descrição e capa do evento (link bonito no WhatsApp). */
 export async function serveEventoPage(req: Request, env: EventsEnv, url: URL, slug: string, admin: boolean) {
   const page = await env.ASSETS.fetch(new Request(new URL('/eventos/pagina/', url.origin), req));
-  const e = /^[a-z0-9-]{1,60}$/.test(slug) ? ((await getBySlug(env.DB, slug)) as (EventRecord & Teaser) | null) : null;
+  const ok = /^[a-z0-9-]{1,60}$/.test(slug);
+  const e = ok ? ((await getBySlug(env.DB, slug)) as (EventRecord & Teaser) | null) : null;
+  if (!e && ok) {
+    const x = await getExternalBySlug(env.DB, slug);
+    if (x) return externalPage(page, url, publicView(x));
+  }
   const state = e ? stateOf(e) : null;
   const visible = !!e && (!!state || admin);
   const res = visible ? page : new Response(page.body, { ...page, status: 404 });
@@ -183,6 +233,24 @@ export async function serveEventoPage(req: Request, env: EventsEnv, url: URL, sl
     .on('meta[property="og:image"], meta[name="twitter:image"]', { element: (el) => void (image && el.setAttribute('content', image)) })
     .on('meta[property="og:image:width"], meta[property="og:image:height"]', { element: (el) => void (image && el.remove()) })
     .transform(res);
+  const r = new Response(out.body, out);
+  r.headers.set('Cache-Control', 'no-cache');
+  return r;
+}
+
+/** Página de evento em outra plataforma: título e descrição para o link ficar bonito no WhatsApp. */
+function externalPage(page: Response, url: URL, v: ReturnType<typeof publicView>) {
+  const title = `${v.name} — Fotos | Venart`;
+  const desc = v.state === 'disponivel'
+    ? `Fotografias disponíveis de ${v.name}${v.location ? ` (${v.location})` : ''} na ${v.platform}. Encontre as suas.`
+    : `Fotografias de ${v.name} em preparação. Confira quando o link será liberado.`;
+  const out = new HTMLRewriter()
+    .on('title', { element: (el) => void el.setInnerContent(title) })
+    .on('meta[property="og:title"], meta[name="twitter:title"]', { element: (el) => void el.setAttribute('content', title) })
+    .on('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]', { element: (el) => void el.setAttribute('content', desc) })
+    .on('meta[property="og:url"]', { element: (el) => void el.setAttribute('content', `${url.origin}/eventos/${v.slug}`) })
+    .on('link[rel="canonical"]', { element: (el) => void el.setAttribute('href', `${url.origin}/eventos/${v.slug}`) })
+    .transform(page);
   const r = new Response(out.body, out);
   r.headers.set('Cache-Control', 'no-cache');
   return r;

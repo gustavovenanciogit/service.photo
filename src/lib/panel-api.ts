@@ -9,6 +9,7 @@ import type { RevenueEntry } from './reports';
 import type { WatermarkSettings } from './watermark-models';
 import type { Coupon, CouponStatus } from './coupons';
 import type { CartaoConfig } from './cartao';
+import type { ExternalEvent } from './external-events';
 
 export type FaceSession = {
   id: string; event_id: string; kind: 'treino' | 'config' | 'auto'; model: string; pipeline: string; threshold: number; recommended: number;
@@ -115,6 +116,10 @@ export const api = {
   saveCartao: (c: CartaoConfig & { forecast: string }) => request<{ config: CartaoConfig }>('PUT', '/api/cartao', c),
   notices: () => request<{ configured: boolean; requests: { event_id: string; pending: number; failed: number; error: string }[]; sent: { id: string; notify_sent: number }[] }>('GET', '/api/cartao/notices'),
   sendNotices: (eventId: string) => request<{ sent: number; failed: number; pending: number }>('POST', '/api/cartao/notify', { event_id: eventId }),
+  externals: () => request<ExternalEvent[]>('GET', '/api/cartao/external'),
+  createExternal: (e: unknown) => request<ExternalEvent>('POST', '/api/cartao/external', e),
+  updateExternal: (id: string, e: unknown) => request<ExternalEvent>('PUT', `/api/cartao/external/${encodeURIComponent(id)}`, e),
+  deleteExternal: (id: string) => request<{ ok: true }>('DELETE', `/api/cartao/external/${encodeURIComponent(id)}`),
   unannounceEvent: (eventId: string) => request<{ ok: true }>('POST', '/api/cartao/unannounce', { event_id: eventId }),
   watermarkSettings: () => request<WatermarkSettings>('GET', '/api/settings/watermark'),
   saveWatermarkSettings: (s: WatermarkSettings) => request<WatermarkSettings>('PUT', '/api/settings/watermark', s),
