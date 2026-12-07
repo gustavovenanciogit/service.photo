@@ -115,6 +115,17 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
               <span class="mt-1 block text-xs text-muted">Horário de Manaus. Vazio = liberado assim que tiver o link.</span>
             </label>
             <label class="flex items-start gap-3 self-end text-sm"><input name="x_listed" type="checkbox" class={toggle} /> Mostrar em "Outros eventos"</label>
+            <div class="sm:col-span-2">
+              <span class="text-sm font-medium">Imagem de capa <span class="text-muted">(opcional)</span></span>
+              <div class="mt-1 flex flex-wrap items-center gap-3">
+                <img data-x-cover-img alt="" hidden class="h-16 w-28 rounded-lg border border-line object-cover" />
+                <label class="btn btn-outline min-h-10 cursor-pointer px-4 text-sm"><span data-x-cover-label>Escolher imagem</span>
+                  <input data-x-cover type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" />
+                </label>
+                <button type="button" data-x-cover-del hidden class="text-xs text-muted underline hover:text-ink">remover capa</button>
+              </div>
+              <span class="mt-1 block text-xs text-muted">Aparece no cartão, na página do evento, em "Outros eventos" e na prévia do link no WhatsApp. Foto horizontal fica melhor.</span>
+            </div>
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" data-ext-save class="btn btn-primary min-h-10 px-5 text-sm">Cadastrar evento</button>
@@ -243,7 +254,10 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
   /** Fotos escolhidas para o carrossel, na ordem do toque. */
   let picked: string[] = [];
   import { publicState, type EventRecord } from '@/lib/events';
-  import { externalState, platformLabel, type ExternalEvent } from '@/lib/external-events';
+  import { externalCoverUrl, externalState, platformLabel, type ExternalEvent } from '@/lib/external-events';
+  import { coverJpeg } from '@/lib/cover-image';
+  /** Capa escolhida no formulário (enviada ao salvar). */
+  let coverFile: File | null = null;
   let externals: ExternalEvent[] = [];
   const selectedExt = () => externals.find((x) => x.id === val('event_id')) ?? null;
 
@@ -375,7 +389,7 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
       headline: c.headline || 'Seus momentos merecem ser encontrados', intro: c.intro, show_past: c.show_past,
       hire: { label: c.hire.label || 'Contratar fotógrafo', url: c.hire.url }, work: { label: c.work.label || 'Conhecer meu trabalho', url: c.work.url },
       featured: c.featured.active && x && xst
-        ? { slug: x.slug, name: x.name, date: x.date, location: x.location, state: xst, forecast: xst === 'preparando' ? manausToISO(c.forecast) : '', text: c.featured.text.trim(), label: c.featured.label.trim(), cover: '', platform: platformLabel(x) }
+        ? { slug: x.slug, name: x.name, date: x.date, location: x.location, state: xst, forecast: xst === 'preparando' ? manausToISO(c.forecast) : '', text: c.featured.text.trim(), label: c.featured.label.trim(), cover: externalCoverUrl(x), platform: platformLabel(x) }
         : c.featured.active && e && st
           ? { slug: e.slug, name: e.name, date: e.date, location: e.location, state: st, forecast: st === 'preparando' ? manausToISO(c.forecast) : '', text: c.featured.text.trim(), label: c.featured.label.trim(), cover }
           : null,
@@ -536,10 +550,39 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
     xf('publish_at').value = x ? isoToManaus(x.publish_at) : '';
     xf('listed').checked = x?.listed ?? true;
     $('[data-x-other]').hidden = f<HTMLSelectElement>('x_platform').value !== 'outra';
+    coverFile = null;
+    showCover(x ? externalCoverUrl(x) : '');
     $('[data-ext-form-title]').textContent = x ? `Editar: ${x.name}` : 'Cadastrar evento';
     $('[data-ext-save]').textContent = x ? 'Salvar alterações' : 'Cadastrar evento';
     $('[data-ext-cancel]').hidden = !x;
   }
+  function showCover(src: string) {
+    const img = $<HTMLImageElement>('[data-x-cover-img]');
+    img.hidden = !src;
+    if (src) img.src = src;
+    $('[data-x-cover-label]').textContent = src ? 'Trocar imagem' : 'Escolher imagem';
+    // "remover" só para capa já salva (a escolhida e ainda não salva some ao cancelar).
+    $('[data-x-cover-del]').hidden = !(editing && externals.find((y) => y.id === editing)?.cover && !coverFile);
+  }
+  $<HTMLInputElement>('[data-x-cover]').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    coverFile = input.files?.[0] ?? null;
+    input.value = '';
+    if (coverFile) showCover(URL.createObjectURL(coverFile));
+  });
+  $('[data-x-cover-del]').addEventListener('click', async () => {
+    if (!editing || !confirm('Remover a imagem de capa deste evento?')) return;
+    try {
+      const saved = await api.deleteExternalCover(editing);
+      externals = externals.map((y) => (y.id === saved.id ? saved : y));
+      showCover('');
+      renderExternals();
+      update();
+      toast('Capa removida.');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    }
+  });
   const extStatus = (x: ExternalEvent) =>
     !x.url ? 'sem link (página de espera)' : externalState(x) === 'disponivel' ? 'link liberado' : `libera em ${formatDay(isoToManaus(x.publish_at).slice(0, 10))} às ${isoToManaus(x.publish_at).slice(11, 16)}`;
   function renderExternals() {
@@ -550,14 +593,20 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
         const li = document.createElement('li');
         li.className = 'flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm';
         const info = document.createElement('div');
-        info.className = 'min-w-0';
+        info.className = 'flex min-w-0 items-center gap-3';
+        const thumb = document.createElement(x.cover ? 'img' : 'span');
+        thumb.className = 'h-10 w-16 shrink-0 rounded-md border border-line bg-white/5 object-cover';
+        if (x.cover) (thumb as HTMLImageElement).src = externalCoverUrl(x);
+        const txt = document.createElement('div');
+        txt.className = 'min-w-0';
         const t = document.createElement('p');
         t.className = 'font-medium';
         t.textContent = `${x.name} · ${formatDay(x.date)}`;
         const s = document.createElement('p');
         s.className = 'text-xs text-muted';
         s.textContent = `${platformLabel(x)} · ${extStatus(x)} · /eventos/${x.slug}`;
-        info.append(t, s);
+        txt.append(t, s);
+        info.append(thumb, txt);
         const btns = document.createElement('div');
         btns.className = 'flex flex-wrap gap-2';
         const mk = (label: string, fn: () => void) => {
@@ -615,7 +664,9 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
     const btn = $<HTMLButtonElement>('[data-ext-save]');
     btn.disabled = true;
     try {
-      const saved = editing ? await api.updateExternal(editing, body) : await api.createExternal(body);
+      let saved = editing ? await api.updateExternal(editing, body) : await api.createExternal(body);
+      // Capa escolhida: reduz no navegador (até 2000 px, JPG) e envia.
+      if (coverFile) saved = await api.uploadExternalCover(saved.id, await coverJpeg(coverFile));
       externals = editing ? externals.map((y) => (y.id === saved.id ? saved : y)) : [saved, ...externals];
       // Se é o destaque, a previsão do cartão acompanha o horário de liberação.
       if (val('event_id') === saved.id) f('forecast').value = isoToManaus(saved.publish_at);

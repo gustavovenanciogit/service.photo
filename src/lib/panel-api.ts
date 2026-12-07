@@ -119,6 +119,13 @@ export const api = {
   externals: () => request<ExternalEvent[]>('GET', '/api/cartao/external'),
   createExternal: (e: unknown) => request<ExternalEvent>('POST', '/api/cartao/external', e),
   updateExternal: (id: string, e: unknown) => request<ExternalEvent>('PUT', `/api/cartao/external/${encodeURIComponent(id)}`, e),
+  async uploadExternalCover(id: string, jpg: Blob) {
+    const res = await fetch(`/api/cartao/external/${encodeURIComponent(id)}/cover`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: jpg });
+    const data = (await res.json().catch(() => ({}))) as ExternalEvent & { error?: string };
+    if (!res.ok) throw new ApiError(res.status, data.error ?? 'Falha ao enviar a capa.');
+    return data;
+  },
+  deleteExternalCover: (id: string) => request<ExternalEvent>('DELETE', `/api/cartao/external/${encodeURIComponent(id)}/cover`),
   deleteExternal: (id: string) => request<{ ok: true }>('DELETE', `/api/cartao/external/${encodeURIComponent(id)}`),
   unannounceEvent: (eventId: string) => request<{ ok: true }>('POST', '/api/cartao/unannounce', { event_id: eventId }),
   watermarkSettings: () => request<WatermarkSettings>('GET', '/api/settings/watermark'),

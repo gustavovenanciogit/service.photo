@@ -333,6 +333,8 @@ const MIGRATIONS = [
   `ALTER TABLE events ADD COLUMN price_tiers TEXT NOT NULL DEFAULT '[]'`,
   // Versão do reconhecimento com que cada foto foi lida (1 = antes da nitidez em escala). 1000 = tirada da busca a pedido.
   `ALTER TABLE event_photos ADD COLUMN face_ver INTEGER NOT NULL DEFAULT 1`,
+  // Capa dos eventos em outras plataformas (versão = data do envio; '' = sem capa).
+  `ALTER TABLE external_events ADD COLUMN cover TEXT NOT NULL DEFAULT ''`,
 ];
 
 /**

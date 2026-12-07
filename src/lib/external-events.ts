@@ -30,6 +30,7 @@ export interface ExternalEvent {
   url: string; // link da galeria do evento na plataforma ('' = ainda não tem)
   publish_at: string; // quando o link é liberado (ISO UTC; '' = já liberado)
   listed: boolean; // aparece em "Outros eventos"
+  cover: string; // capa enviada (versão = data do envio; '' = sem capa)
   created_at: string;
   updated_at: string;
 }
@@ -88,3 +89,6 @@ export function externalState(e: Pick<ExternalEvent, 'url' | 'publish_at'>, now 
 }
 
 export const isExternalId = (id: string) => /^ext_[a-z0-9]{6,30}$/.test(id);
+
+/** Endereço público da capa (muda a cada envio, por isso pode ficar em cache). */
+export const externalCoverUrl = (e: Pick<ExternalEvent, 'id' | 'cover'>) => (e.cover ? `/f/x/${e.id}/cover.jpg?v=${encodeURIComponent(e.cover)}` : '');
