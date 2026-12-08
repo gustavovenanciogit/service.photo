@@ -54,16 +54,39 @@ test('preços: pausar pacote e limpar destaque', () => {
 
 const files = new Set(portfolio.photos.map((p) => p.file));
 
-test('portfólio: valida fotos, ignora caminhos perigosos e exige 3 no mosaico', () => {
+test('portfólio: valida fotos, ignora caminhos perigosos; mosaico antigo é opcional', () => {
   const r = validatePortfolio(
     { photos: [...portfolio.photos, { file: '../../worker/index.ts', caption: 'x' }, { file: 'esportes/nao-existe.jpg', caption: 'x' }], hero: portfolio.hero },
     files,
   );
   assert.ok(r.ok);
   if (r.ok) assert.equal(r.value.photos.length, portfolio.photos.length);
-  assert.equal(validatePortfolio({ photos: portfolio.photos, hero: portfolio.hero.slice(0, 2) }, files).ok, false);
-  const hidden = portfolio.photos.map((p) => (p.file === portfolio.hero[0]!.file ? { ...p, hidden: true } : p));
-  assert.equal(validatePortfolio({ photos: hidden, hero: portfolio.hero }, files).ok, false);
+  // Mosaico incompleto ou com foto oculta: não bloqueia mais (o topo usa o carrossel); só sai do arquivo.
+  const two = validatePortfolio({ photos: portfolio.photos, hero: portfolio.hero.slice(0, 2) }, files);
+  assert.ok(two.ok && two.value.hero.length === 0);
+});
+
+test('portfólio: carrossel validado (só fotos visíveis; ao menos uma foto)', () => {
+  const [a, b] = portfolio.photos;
+  const hidden = portfolio.photos.map((p) => (p.file === b!.file ? { ...p, hidden: true } : p));
+  const carousel = { enabled: true, showLabels: false, columns: [
+    { direction: 'up', duration: 30, items: [{ file: a!.file, position: '50% 30%', label: 'Futebol', shape: 'alta' }, { file: b!.file }] },
+    { direction: 'down', duration: 999, items: [{ file: '../x.jpg' }] },
+    { direction: 'lado', duration: 5, items: [] },
+  ] };
+  const r = validatePortfolio({ photos: hidden, hero: portfolio.hero, carousel }, files);
+  assert.ok(r.ok);
+  if (r.ok) {
+    const c = r.value.carousel!;
+    assert.deepEqual(c.columns[0].items.map((x) => x.file), [a!.file]); // a oculta saiu
+    assert.equal(c.columns[0].items[0]!.label, 'Futebol');
+    assert.equal(c.columns[1].duration, 120); // limitado
+    assert.equal(c.columns[2].direction, 'up'); // inválido → padrão da coluna
+    assert.equal(c.columns[2].duration, 15);
+    assert.equal(c.showLabels, false);
+  }
+  const empty = { ...carousel, columns: carousel.columns.map((c) => ({ ...c, items: [] })) };
+  assert.equal(validatePortfolio({ photos: portfolio.photos, hero: portfolio.hero, carousel: empty }, files).ok, false);
 });
 
 test('tipo real da imagem e nome de arquivo', () => {
