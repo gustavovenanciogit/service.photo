@@ -23,7 +23,7 @@ export interface HeroEntry {
   position?: string;
 }
 
-const data = portfolioData as { photos: PortfolioEntry[]; hero: HeroEntry[] };
+const data = portfolioData as { photos: PortfolioEntry[]; hero: HeroEntry[]; carousel?: unknown };
 
 export const portfolioEntries: PortfolioEntry[] = data.photos;
 
@@ -32,3 +32,6 @@ export const portfolioCaptions: Record<string, string> = Object.fromEntries(data
 export const hiddenPhotos = new Set(data.photos.filter((p) => p.hidden).map((p) => p.file));
 
 export const heroMosaic: HeroEntry[] = data.hero;
+
+/** Carrossel da página inicial (Painel → Site → Fotos). Sem a chave, vale o padrão (ver src/lib/hero-carousel.ts). */
+export const heroCarousel: unknown = data.carousel;

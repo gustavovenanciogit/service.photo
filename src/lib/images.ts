@@ -32,6 +32,8 @@ export const portfolioCategories = [
 ] as const;
 
 export interface PortfolioPhoto {
+  /** "pasta/arquivo.jpg" */
+  file: string;
   src: ImageMetadata;
   category: string;
   /** Texto alternativo gerado a partir do nome do arquivo: "corrida-ponta-negra.jpg" → "Corrida ponta negra". */
@@ -55,6 +57,7 @@ export const portfolioPhotos: PortfolioPhoto[] = Object.keys(portfolioFiles)
   .filter((path) => !hiddenPhotos.has(keyOf(path)))
   .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   .map((path) => ({
+    file: keyOf(path),
     src: portfolioFiles[path]!.default,
     category: path.split('/').at(-2)!,
     alt: portfolioCaptions[keyOf(path)] ?? altFromFile(path),
@@ -64,7 +67,7 @@ export const portfolioPhotos: PortfolioPhoto[] = Object.keys(portfolioFiles)
 export const getPortfolioPhoto = (file: string): PortfolioPhoto | undefined => {
   const mod = portfolioFiles[PREFIX + file];
   return mod
-    ? { src: mod.default, category: file.split('/')[0]!, alt: portfolioCaptions[file] ?? altFromFile(file) }
+    ? { file, src: mod.default, category: file.split('/')[0]!, alt: portfolioCaptions[file] ?? altFromFile(file) }
     : undefined;
 };
 

@@ -6,6 +6,7 @@
  * na lista de editáveis nunca mudam. Assim, uma edição não quebra o site.
  * Funções puras: usadas pelo servidor (worker/), pelo painel e pelos testes.
  */
+import { parseCarousel, type CarouselConfig } from './hero-carousel.ts';
 
 // ───────────── Preços ─────────────
 
@@ -95,6 +96,8 @@ export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 export interface PortfolioFile {
   photos: { file: string; caption: string; hidden?: boolean }[];
   hero: { file: string; label: string; position?: string }[];
+  /** Carrossel da página inicial (src/lib/hero-carousel.ts). */
+  carousel?: CarouselConfig;
 }
 
 /**
@@ -112,18 +115,19 @@ export function validatePortfolio(input: unknown, available: Set<string>): Resul
     seen.add(file);
     photos.push({ file, caption: text(p.caption, 120), ...(p.hidden === true ? { hidden: true } : {}) });
   }
+  // Mosaico antigo (substituído pelo carrossel): mantido no arquivo só se continuar válido.
   const hero = (o.hero as Json[]).slice(0, 3).map((h) => ({
     file: typeof h?.file === 'string' ? h.file : '',
     label: text(h?.label, 30),
     position: typeof h?.position === 'string' && /^\d{1,3}% \d{1,3}%$/.test(h.position) ? h.position : '50% 50%',
   }));
-  if (hero.length !== 3 || hero.some((h) => !PHOTO_PATH.test(h.file) || !available.has(h.file))) {
-    return { ok: false, error: 'O mosaico do topo precisa de 3 fotos do portfólio.' };
-  }
-  if (hero.some((h) => photos.find((p) => p.file === h.file)?.hidden)) {
-    return { ok: false, error: 'Uma foto oculta não pode ficar no mosaico do topo.' };
-  }
-  return { ok: true, value: { photos, hero } };
+  const heroOk = hero.length === 3 && hero.every((h) => PHOTO_PATH.test(h.file) && available.has(h.file) && !photos.find((p) => p.file === h.file)?.hidden);
+  // Carrossel: só fotos do portfólio que existem e não estão ocultas.
+  const visible = new Set(photos.filter((p) => !p.hidden).map((p) => p.file));
+  const carousel = o.carousel === undefined ? undefined : parseCarousel(o.carousel, visible);
+  if (o.carousel !== undefined && !carousel) return { ok: false, error: 'Configuração do carrossel inválida.' };
+  if (carousel && !carousel.columns.some((c) => c.items.length)) return { ok: false, error: 'Coloque ao menos uma foto no carrossel da página inicial.' };
+  return { ok: true, value: { photos, hero: heroOk ? hero : [], ...(carousel ? { carousel } : {}) } };
 }
 
 /** Confere o tipo real do arquivo pelos primeiros bytes (JPEG, PNG ou WebP). */

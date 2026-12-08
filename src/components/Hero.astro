@@ -1,25 +1,39 @@
 ---
 /**
  * Topo da página inicial.
- * Visual: mosaico de 3 fotos definido em src/data/portfolio.ts (heroMosaic).
- * Se as fotos do mosaico não existirem, usa a 1ª foto de src/assets/hero/ ou um espaço reservado.
+ * Esquerda: título, texto e botões (fixos). Direita: carrossel vertical infinito ("marquee") com
+ * 3 colunas de fotos reais do portfólio, em sentidos e velocidades próprios.
+ * Configuração: src/data/portfolio.json → "carousel" (Painel → Site → Fotos → Carrossel da página inicial).
+ *
+ * Como o loop é contínuo: cada coluna tem a lista de fotos (repetida até cobrir a altura com folga)
+ * DUAS vezes seguidas; a animação CSS vai de 0 a −50% (ou o contrário) — o fim encaixa no começo.
+ * Só transform (GPU), sem JS na animação. Pausa: botão, mouse por cima, fora da tela (IntersectionObserver)
+ * e "reduzir movimento" do aparelho (fotos paradas).
  */
 import { Image } from 'astro:assets';
 import Icon from './Icon.astro';
-import { showPendingNotices, site } from '@/config/site';
-import { heroMosaic } from '@/data/portfolio';
-import { getPortfolioPhoto, heroImage } from '@/lib/images';
+import { site } from '@/config/site';
+import { heroCarousel } from '@/data/portfolio';
+import { getPortfolioPhoto, portfolioPhotos } from '@/lib/images';
+import { effectiveCarousel, fillColumn, itemLabel, itemRatio } from '@/lib/hero-carousel';
 import { messages, whatsappLink } from '@/lib/whatsapp';
 
-const mosaic = heroMosaic
-  .map((m) => ({ ...m, photo: getPortfolioPhoto(m.file) }))
-  .filter((m): m is typeof m & { photo: NonNullable<typeof m.photo> } => !!m.photo);
-const useMosaic = mosaic.length === 3;
+const cfg = effectiveCarousel(heroCarousel, portfolioPhotos.map((p) => p.file));
+const columns = cfg.columns.map((col) => {
+  const base = col.items.flatMap((it) => {
+    const photo = getPortfolioPhoto(it.file);
+    return photo ? [{ ...it, photo, ratio: itemRatio(it.shape, photo.src.width, photo.src.height), text: itemLabel(it) }] : [];
+  });
+  // Altura da área ÷ largura da coluna chega a ~4,5 no celular; 7 dá folga para nunca aparecer vazio.
+  return { ...col, list: fillColumn(base, (x) => x.ratio, 7) };
+});
+const hasPhotos = columns.some((c) => c.list.length);
 ---
 
 <section id="inicio" class="relative overflow-hidden" data-wa-message={messages.general()}>
-  <div class="container-site grid items-center gap-10 pt-8 pb-16 md:pt-14 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:pb-24">
-    <div data-reveal>
+  <!-- Larguras fixas (minmax 0) e carrossel alinhado ao topo: a troca de fonte do título não mexe no carrossel. -->
+  <div class="container-site grid gap-10 pt-8 pb-16 md:pt-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-start lg:gap-12 lg:pb-20">
+    <div data-reveal class="min-w-0 lg:self-center">
       <p class="eyebrow">Fotógrafo em {site.city} · {site.stateCode}</p>
       <h1 class="mt-4 text-[3.4rem] font-extrabold sm:text-7xl lg:text-[5.6rem]">
         Seus melhores momentos <span class="text-brand">merecem ser registrados.</span>
@@ -36,56 +50,138 @@ const useMosaic = mosaic.length === 3;
       </div>
     </div>
 
-    <div data-reveal class="relative">
-      <div class="absolute -inset-3 -z-10 rounded-[2rem] bg-brand-deep/25 blur-2xl" aria-hidden="true"></div>
-      {
-        useMosaic ? (
-          <div class="grid aspect-[5/6] grid-cols-[1.35fr_1fr] grid-rows-2 gap-2.5 sm:gap-3">
-            {mosaic.map((m, i) => (
-              <a
-                href="#portfolio"
-                class:list={[
-                  'group relative overflow-hidden rounded-2xl border border-line sm:rounded-3xl',
-                  i === 0 && 'row-span-2',
-                ]}
-                aria-label={`Ver portfólio: ${m.photo.alt}`}
-              >
-                <Image
-                  src={m.photo.src}
-                  alt={m.photo.alt}
-                  widths={i === 0 ? [400, 640, 900] : [300, 480]}
-                  sizes={i === 0 ? '(min-width: 1024px) 28vw, 58vw' : '(min-width: 1024px) 20vw, 42vw'}
-                  loading="eager"
-                  fetchpriority={i === 0 ? 'high' : 'auto'}
-                  style={`object-position:${m.position ?? '50% 50%'}`}
-                  class="h-full w-full object-cover transition duration-700 ease-smooth group-hover:scale-[1.04]"
-                />
-                <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg/80 to-transparent p-3 pt-10 sm:p-4 sm:pt-12">
-                  <span class="font-display text-xs font-bold tracking-[0.18em] text-ink uppercase sm:text-sm">{m.label}</span>
-                </span>
-              </a>
+    {
+      hasPhotos ? (
+        <div
+          data-marquee
+          data-anim={cfg.enabled ? 'on' : 'off'}
+          class="hero-marquee relative h-[440px] min-w-0 overflow-hidden rounded-[1.75rem] sm:h-[540px] lg:h-[660px]"
+          role="region"
+          aria-roledescription="carrossel"
+          aria-label="Fotos do portfólio em destaque"
+        >
+          <div class="grid h-full grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-4">
+            {columns.map((col, ci) => (
+              <div class:list={['relative h-full min-w-0 overflow-hidden', ci === 2 && 'hidden lg:block']}>
+                <div class="marquee-track" data-dir={col.direction} style={`--dur:${col.duration}s`}>
+                  {[0, 1].map((copy) =>
+                    col.list.map((it, i) => (
+                      <a
+                        href="#portfolio"
+                        class="group block pb-3 lg:pb-4"
+                        tabindex="-1"
+                        aria-hidden={copy ? 'true' : undefined}
+                        aria-label={copy ? undefined : `Ver portfólio: ${it.photo.alt}`}
+                      >
+                        <div class="relative overflow-hidden rounded-[1.25rem] border border-line bg-bg-2" style={`aspect-ratio:1/${it.ratio}`}>
+                          <Image
+                            src={it.photo.src}
+                            alt={copy ? '' : it.photo.alt}
+                            widths={[240, 360, 520]}
+                            sizes="(min-width: 1024px) 15vw, (min-width: 640px) 34vw, 46vw"
+                            loading={!copy && i < 2 ? 'eager' : 'lazy'}
+                            decoding="async"
+                            style={`object-position:${it.position}`}
+                            class="h-full w-full object-cover transition-transform duration-700 ease-smooth group-hover:scale-[1.04]"
+                          />
+                          {cfg.showLabels && it.text && (
+                            <span class="pointer-events-none absolute bottom-2.5 left-2.5 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold tracking-[0.16em] text-white/90 uppercase backdrop-blur-sm">
+                              {it.text}
+                            </span>
+                          )}
+                        </div>
+                      </a>
+                    )),
+                  )}
+                </div>
+              </div>
             ))}
           </div>
-        ) : heroImage ? (
-          <Image
-            src={heroImage}
-            alt={`Fotografia de destaque — ${site.name}`}
-            widths={[480, 800, 1200]}
-            sizes="(min-width: 1024px) 45vw, 100vw"
-            loading="eager"
-            fetchpriority="high"
-            class="aspect-[4/5] w-full rounded-3xl border border-line object-cover"
-          />
-        ) : (
-          <div class="grid aspect-[4/5] w-full place-items-center rounded-3xl border border-dashed border-brand/30 bg-gradient-to-br from-card to-bg-2 text-center">
-            <div class="px-8 text-muted">
-              <Icon name="camera" size={48} class="mx-auto text-brand/70" />
-              <p class="mt-4 font-display text-xl tracking-wide uppercase text-ink/80">{site.tagline}</p>
-              {showPendingNotices && <p class="mt-1 text-xs">Configure heroMosaic em src/data/portfolio.ts</p>}
-            </div>
+          <!-- Degradê nas extremidades: as fotos surgem e somem suavemente -->
+          <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-bg to-transparent" />
+          <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-bg to-transparent" />
+          {cfg.enabled && (
+            <button
+              type="button"
+              data-marquee-toggle
+              aria-pressed="false"
+              aria-label="Pausar o carrossel de fotos"
+              class="marquee-toggle absolute right-3 bottom-3 z-10 grid size-10 place-items-center rounded-full border border-line bg-bg/80 text-brand backdrop-blur hover:border-brand/60"
+            >
+              <svg data-icon="pause" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
+              <svg data-icon="play" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z" /></svg>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div class="grid aspect-[4/5] w-full place-items-center rounded-3xl border border-dashed border-brand/30 bg-gradient-to-br from-card to-bg-2 text-center">
+          <div class="px-8 text-muted">
+            <Icon name="camera" size={48} class="mx-auto text-brand/70" />
+            <p class="mt-4 font-display text-xl tracking-wide uppercase text-ink/80">{site.tagline}</p>
           </div>
-        )
-      }
-    </div>
+        </div>
+      )
+    }
   </div>
 </section>
+
+<style>
+  .marquee-track {
+    animation: marquee-up var(--dur, 40s) linear infinite;
+    will-change: transform;
+  }
+  .marquee-track[data-dir='down'] {
+    animation-name: marquee-down;
+  }
+  @keyframes marquee-up {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(0, -50%, 0); }
+  }
+  @keyframes marquee-down {
+    from { transform: translate3d(0, -50%, 0); }
+    to { transform: translate3d(0, 0, 0); }
+  }
+  /* Pausado pelo botão, fora da tela ou com o mouse por cima (para olhar uma foto). */
+  [data-marquee][data-paused] .marquee-track,
+  [data-marquee][data-offscreen] .marquee-track {
+    animation-play-state: paused;
+  }
+  @media (hover: hover) {
+    [data-marquee]:hover .marquee-track {
+      animation-play-state: paused;
+    }
+  }
+  /* Animação desligada no painel ou "reduzir movimento" no aparelho: fotos paradas. */
+  [data-marquee][data-anim='off'] .marquee-track {
+    animation: none;
+    will-change: auto;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .marquee-track {
+      animation: none;
+      will-change: auto;
+    }
+    .marquee-toggle {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  const box = document.querySelector<HTMLElement>('[data-marquee]');
+  if (box) {
+    // Fora da tela: pausa (economiza bateria e processamento).
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(([e]) => box.toggleAttribute('data-offscreen', !e!.isIntersecting), { rootMargin: '100px' }).observe(box);
+    }
+    const btn = box.querySelector<HTMLButtonElement>('[data-marquee-toggle]');
+    btn?.addEventListener('click', () => {
+      const paused = !box.hasAttribute('data-paused');
+      box.toggleAttribute('data-paused', paused);
+      btn.setAttribute('aria-pressed', String(paused));
+      btn.setAttribute('aria-label', paused ? 'Continuar o carrossel de fotos' : 'Pausar o carrossel de fotos');
+      btn.querySelector<SVGElement>('[data-icon=pause]')!.style.display = paused ? 'none' : '';
+      btn.querySelector<SVGElement>('[data-icon=play]')!.style.display = paused ? '' : 'none';
+    });
+  }
+</script>

@@ -1,7 +1,8 @@
 ---
 /**
  * EDITAR FOTOS — /painel/site/fotos/
- * Envia fotos novas, edita legenda/ordem, oculta, exclui e escolhe o mosaico do topo.
+ * Envia fotos novas, edita legenda/ordem, oculta, exclui e monta o carrossel da página inicial
+ * (3 colunas: fotos, ordem, sentido, velocidade, enquadramento, formato, etiquetas, prévia ao vivo).
  * Tudo é gravado num único commit no GitHub; a Cloudflare publica em 1 a 2 minutos.
  */
 import { getImage } from 'astro:assets';
@@ -15,13 +16,15 @@ const thumbs = Object.fromEntries(
     Object.entries(allPortfolioFiles).map(async ([file, src]) => [file, (await getImage({ src, width: 360, format: 'webp' })).src] as const),
   ),
 );
+// Proporção real (para a prévia do carrossel ficar igual ao site).
+const dims = Object.fromEntries(Object.entries(allPortfolioFiles).map(([file, src]) => [file, [src.width, src.height]]));
 const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 text-sm text-ink focus:border-brand focus:outline-none';
 ---
 
 <PanelLayout title="Site: fotos">
   <p class="eyebrow">Site</p>
   <h1 class="mt-1 text-5xl font-extrabold">Editar <span class="text-brand">fotos</span></h1>
-  <p class="mt-2 max-w-2xl text-muted">Envie fotos novas, mude legendas e a ordem, oculte ou exclua, e escolha as 3 fotos do topo da página inicial. Ao publicar, o site atualiza em 1 a 2 minutos.</p>
+  <p class="mt-2 max-w-2xl text-muted">Envie fotos novas, mude legendas e a ordem, oculte ou exclua, e monte o carrossel da página inicial. Ao publicar, o site atualiza em 1 a 2 minutos.</p>
 
   <div class="mt-6"><PublishStatus /></div>
 
@@ -47,11 +50,27 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
       <p class="mt-3 text-xs text-muted">JPG, PNG ou WebP. As fotos são reduzidas para no máximo 2000 px (o site fica rápido) e os dados de localização da câmera são removidos. Até 10 fotos por vez.</p>
     </section>
 
-    <!-- Mosaico do topo -->
+    <!-- Carrossel da página inicial -->
     <section class="card mt-6 p-5 sm:p-6" aria-labelledby="hero-title">
-      <h2 id="hero-title" class="text-2xl font-bold">Mosaico do topo da página inicial</h2>
-      <p class="mt-1 text-sm text-muted">A 1ª foto fica grande à esquerda; as outras duas, empilhadas à direita.</p>
-      <div data-hero class="mt-4 grid gap-4 md:grid-cols-3"></div>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="hero-title" class="text-2xl font-bold">Carrossel da página inicial</h2>
+          <p class="mt-1 max-w-2xl text-sm text-muted">Três colunas de fotos rolando sem parar ao lado do título. No celular e no tablet aparecem as colunas 1 e 2. Só fotos do portfólio (as ocultas ficam de fora).</p>
+        </div>
+        <button type="button" data-car-reset class="btn btn-outline min-h-10 px-4 text-sm">Restaurar padrão</button>
+      </div>
+      <div class="mt-4 flex flex-wrap gap-4 text-sm">
+        <label class="flex items-center gap-2"><input data-car-enabled type="checkbox" class="size-4 accent-[var(--color-brand)]" /> Animação ligada</label>
+        <label class="flex items-center gap-2"><input data-car-labels type="checkbox" class="size-4 accent-[var(--color-brand)]" /> Mostrar nome da categoria nas fotos</label>
+      </div>
+      <div class="mt-5 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div data-car-cols class="grid gap-4 md:grid-cols-3"></div>
+        <div>
+          <p class="mb-2 text-sm font-semibold text-muted">Prévia (como no site)</p>
+          <div data-car-preview class="car-preview relative h-[420px] overflow-hidden rounded-2xl border border-line bg-bg p-2"></div>
+          <p class="mt-2 text-xs text-muted">A prévia muda na hora. O site só muda depois de "Publicar no site".</p>
+        </div>
+      </div>
     </section>
 
     <!-- Fotos -->
@@ -73,16 +92,31 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
   </div>
 </PanelLayout>
 
-<script type="application/json" id="photo-data" set:html={JSON.stringify({ thumbs, folders: portfolioCategories })} />
+<style is:global>
+  .car-preview .car-track { animation: car-up var(--dur, 40s) linear infinite; will-change: transform; }
+  .car-preview .car-track[data-dir='down'] { animation-name: car-down; }
+  .car-preview[data-off] .car-track { animation: none; }
+  .car-preview:hover .car-track { animation-play-state: paused; }
+  @keyframes car-up { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -50%, 0); } }
+  @keyframes car-down { from { transform: translate3d(0, -50%, 0); } to { transform: translate3d(0, 0, 0); } }
+  @media (prefers-reduced-motion: reduce) { .car-preview .car-track { animation: none; } }
+</style>
+
+<script type="application/json" id="photo-data" set:html={JSON.stringify({ thumbs, dims, folders: portfolioCategories })} />
 
 <script>
   import { ApiError, h, toast } from '@/lib/panel-api';
   import { slugify } from '@/lib/site-content';
+  import {
+    categoryLabel, defaultCarousel, DURATION, effectiveCarousel, fillColumn, itemLabel, itemRatio, MAX_PER_COLUMN, SHAPES,
+    type CarouselConfig, type Direction, type Shape,
+  } from '@/lib/hero-carousel';
 
   type Item = { file: string; caption: string; hidden: boolean; isNew: boolean; deleted: boolean; preview?: string; base64?: string };
   type Hero = { file: string; label: string; position: string };
-  const { thumbs, folders } = JSON.parse(document.getElementById('photo-data')!.textContent!) as {
+  const { thumbs, dims, folders } = JSON.parse(document.getElementById('photo-data')!.textContent!) as {
     thumbs: Record<string, string>;
+    dims: Record<string, [number, number]>;
     folders: { folder: string; label: string }[];
   };
   const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
@@ -97,9 +131,11 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
   let sha = '';
   let items: Item[] = [];
   let hero: Hero[] = [];
+  /** Carrossel da página inicial (salvo em portfolio.json → "carousel"). */
+  let car: CarouselConfig = defaultCarousel([]);
   let snapshot = '';
 
-  const state = () => JSON.stringify({ items: items.map(({ preview: _p, base64: _b, ...i }) => i), hero });
+  const state = () => JSON.stringify({ items: items.map(({ preview: _p, base64: _b, ...i }) => i), hero, car });
   const dirty = () => state() !== snapshot;
   const visible = () => items.filter((i) => !i.deleted && !i.hidden);
 
@@ -122,7 +158,7 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
   const render = () => {
     $('[data-list]').replaceChildren(
       ...items.map((it, i) => {
-        const inHero = hero.some((x) => x.file === it.file);
+        const inCar = car.columns.some((c) => c.items.some((x) => x.file === it.file));
         const li = h('li', `card overflow-hidden ${it.deleted ? 'opacity-40' : ''} ${it.isNew ? 'border-brand/60' : ''}`);
         const media = h('div', 'relative aspect-[4/3] bg-bg');
         const src = it.preview ?? thumbs[it.file];
@@ -139,7 +175,7 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
         const tags = h('div', 'absolute top-2 left-2 flex flex-wrap gap-1');
         tags.append(h('span', 'rounded-full bg-bg/80 px-2 py-0.5 text-[10px] font-semibold uppercase', folderLabel(it.file)));
         if (it.isNew) tags.append(h('span', 'rounded-full bg-brand px-2 py-0.5 text-[10px] font-bold uppercase text-bg', 'nova'));
-        if (inHero) tags.append(h('span', 'rounded-full bg-sky-400/80 px-2 py-0.5 text-[10px] font-bold uppercase text-bg', 'no topo'));
+        if (inCar) tags.append(h('span', 'rounded-full bg-sky-400/80 px-2 py-0.5 text-[10px] font-bold uppercase text-bg', 'no carrossel'));
         if (it.hidden) tags.append(h('span', 'rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold uppercase text-bg', 'oculta'));
         if (it.deleted) tags.append(h('span', 'rounded-full bg-red-400 px-2 py-0.5 text-[10px] font-bold uppercase text-bg', 'será excluída'));
         media.append(tags);
@@ -153,7 +189,7 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
         cap.setAttribute('aria-label', 'Legenda da foto');
         cap.disabled = it.deleted;
         cap.addEventListener('input', () => { it.caption = cap.value; updateBar(); });
-        cap.addEventListener('change', renderHero); // atualiza os nomes na escolha do mosaico
+        cap.addEventListener('change', renderCar); // atualiza os nomes na escolha do carrossel
         body.append(cap);
 
         const row = h('div', 'flex flex-wrap items-center gap-1.5');
@@ -169,11 +205,11 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
           btn('↑', () => move(i, i - 1), i === 0 || it.deleted, 'Subir'),
           btn('↓', () => move(i, i + 1), i === items.length - 1 || it.deleted, 'Descer'),
           btn(it.hidden ? 'Mostrar' : 'Ocultar', () => {
-            if (!it.hidden && inHero) return toast('Troque essa foto no mosaico do topo antes de ocultar.', 'error');
+            if (!it.hidden && inCar) { dropFromCar(it.file); toast('A foto também saiu do carrossel da página inicial.'); }
             it.hidden = !it.hidden; render();
           }, it.deleted),
           btn(it.deleted ? 'Desfazer exclusão' : 'Excluir', () => {
-            if (!it.deleted && inHero) return toast('Troque essa foto no mosaico do topo antes de excluir.', 'error');
+            if (!it.deleted && inCar) { dropFromCar(it.file); toast('A foto também saiu do carrossel da página inicial.'); }
             if (it.isNew) { items.splice(i, 1); render(); return; }
             it.deleted = !it.deleted; render();
           }),
@@ -183,46 +219,174 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
         return li;
       }),
     );
-    renderHero();
+    renderCar();
     updateBar();
   };
 
-  // ───────── Mosaico ─────────
-  const renderHero = () => {
-    const options = visible();
-    $('[data-hero]').replaceChildren(
-      ...hero.map((hItem, n) => {
+  // ───────── Carrossel da página inicial ─────────
+  const dropFromCar = (file: string) => car.columns.forEach((c) => (c.items = c.items.filter((x) => x.file !== file)));
+  const srcOf = (file: string) => items.find((i) => i.file === file)?.preview ?? thumbs[file] ?? '';
+  const ratioOf = (file: string, shape: Shape) => {
+    const d = dims[file];
+    return itemRatio(shape, d?.[0] ?? 0, d?.[1] ?? 0);
+  };
+  const nameOf = (file: string) => items.find((i) => i.file === file)?.caption || file.split('/')[1] || file;
+  const sel = (cls: string, opts: [string, string][], value: string, label: string, onChange: (v: string) => void) => {
+    const el = h('select', cls) as HTMLSelectElement;
+    el.setAttribute('aria-label', label);
+    for (const [v, t] of opts) el.append(Object.assign(document.createElement('option'), { value: v, textContent: t, selected: v === value }));
+    el.addEventListener('change', () => onChange(el.value));
+    return el;
+  };
+  const small = 'w-full rounded-lg border border-line bg-bg-2 px-2 py-1.5 text-xs';
+  const iconBtn = (txt: string, title: string, fn: () => void, disabled = false) => {
+    const b = h('button', 'rounded-full border border-line px-2 py-1 text-xs hover:border-brand disabled:opacity-30', txt) as HTMLButtonElement;
+    b.type = 'button';
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.disabled = disabled;
+    b.addEventListener('click', fn);
+    return b;
+  };
+  const changed = () => { renderCar(); updateBar(); };
+
+  function renderCar() {
+    ($('[data-car-enabled]') as HTMLInputElement).checked = car.enabled;
+    ($('[data-car-labels]') as HTMLInputElement).checked = car.showLabels;
+    const pool = visible();
+    $('[data-car-cols]').replaceChildren(
+      ...car.columns.map((col, ci) => {
         const box = h('div', 'rounded-xl border border-line bg-bg p-3');
-        box.append(h('p', 'text-xs font-semibold text-brand uppercase', n === 0 ? 'Foto grande' : `Foto ${n + 1}`));
-        const src = items.find((i) => i.file === hItem.file)?.preview ?? thumbs[hItem.file];
-        if (src) {
+        box.append(h('p', 'text-xs font-bold tracking-wider text-brand uppercase', `Coluna ${ci + 1}${ci === 2 ? ' (só no computador)' : ''}`));
+        const ctrl = h('div', 'mt-2 grid grid-cols-2 gap-2');
+        ctrl.append(
+          sel(small, [['up', 'Sobe ↑'], ['down', 'Desce ↓']], col.direction, `Sentido da coluna ${ci + 1}`, (v) => { col.direction = v as Direction; changed(); }),
+        );
+        const dur = h('input', small) as HTMLInputElement;
+        dur.type = 'number';
+        dur.min = String(DURATION.min);
+        dur.max = String(DURATION.max);
+        dur.value = String(col.duration);
+        dur.title = 'Segundos por volta completa (menor = mais rápido)';
+        dur.setAttribute('aria-label', `Velocidade da coluna ${ci + 1}, em segundos por volta`);
+        dur.addEventListener('change', () => {
+          col.duration = Math.min(DURATION.max, Math.max(DURATION.min, Math.round(Number(dur.value) || col.duration)));
+          changed();
+        });
+        const durWrap = h('label', 'flex items-center gap-1 text-[11px] text-muted');
+        durWrap.append(dur, document.createTextNode('s/volta'));
+        ctrl.append(durWrap);
+        box.append(ctrl);
+
+        const list = h('ul', 'mt-3 space-y-2');
+        col.items.forEach((it, i) => {
+          const li = h('li', 'rounded-lg border border-line bg-bg-2 p-2');
+          const top = h('div', 'flex items-start gap-2');
           const img = document.createElement('img');
-          img.src = src;
+          img.src = srcOf(it.file);
           img.alt = '';
-          img.className = 'mt-2 aspect-[4/5] w-full rounded-lg object-cover';
-          img.style.objectPosition = hItem.position;
-          box.append(img);
-        }
-        const sel = h('select', 'mt-2 w-full rounded-lg border border-line bg-bg-2 px-2 py-2 text-sm') as HTMLSelectElement;
-        sel.setAttribute('aria-label', `Foto ${n + 1} do mosaico`);
-        options.forEach((o) => sel.append(Object.assign(document.createElement('option'), { value: o.file, textContent: `${o.caption || o.file.split('/')[1]} (${folderLabel(o.file)})`, selected: o.file === hItem.file })));
-        sel.addEventListener('change', () => { hItem.file = sel.value; render(); });
-        const label = h('input', 'mt-2 w-full rounded-lg border border-line bg-bg-2 px-2 py-2 text-sm') as HTMLInputElement;
-        label.value = hItem.label;
-        label.maxLength = 30;
-        label.placeholder = 'Etiqueta (ex.: Corrida)';
-        label.setAttribute('aria-label', `Etiqueta da foto ${n + 1}`);
-        label.addEventListener('input', () => { hItem.label = label.value; updateBar(); });
-        const pos = h('select', 'mt-2 w-full rounded-lg border border-line bg-bg-2 px-2 py-2 text-sm') as HTMLSelectElement;
-        pos.setAttribute('aria-label', `Enquadramento da foto ${n + 1}`);
-        const opts = POSITIONS.some((p) => p.value === hItem.position) ? POSITIONS : [...POSITIONS, { value: hItem.position, label: 'Personalizado' }];
-        opts.forEach((p) => pos.append(Object.assign(document.createElement('option'), { value: p.value, textContent: `Enquadrar: ${p.label}`, selected: p.value === hItem.position })));
-        pos.addEventListener('change', () => { hItem.position = pos.value; renderHero(); updateBar(); });
-        box.append(sel, label, pos);
+          img.loading = 'lazy';
+          img.className = 'h-16 w-12 shrink-0 rounded-md object-cover';
+          img.style.objectPosition = it.position;
+          const info = h('div', 'min-w-0 flex-1 space-y-1');
+          info.append(h('p', 'truncate text-xs', nameOf(it.file)));
+          const lbl = h('input', small) as HTMLInputElement;
+          lbl.value = it.label;
+          lbl.maxLength = 30;
+          lbl.placeholder = `Etiqueta: ${categoryLabel(it.file)}`;
+          lbl.setAttribute('aria-label', 'Etiqueta da foto (vazio = nome da categoria)');
+          lbl.addEventListener('input', () => { it.label = lbl.value; renderPreview(); updateBar(); });
+          info.append(lbl);
+          top.append(img, info);
+          li.append(top);
+          const opts = h('div', 'mt-2 grid grid-cols-2 gap-1.5');
+          const posOpts: [string, string][] = [['50% 50%', 'Centro'], ['50% 20%', 'Topo'], ['50% 35%', 'Um pouco acima'], ['50% 65%', 'Um pouco abaixo'], ['50% 80%', 'Base'], ['30% 50%', 'Esquerda'], ['70% 50%', 'Direita']];
+          if (!posOpts.some(([v]) => v === it.position)) posOpts.push([it.position, 'Personalizado']);
+          opts.append(
+            sel(small, posOpts, it.position, 'Enquadramento', (v) => { it.position = v; changed(); }),
+            sel(small, SHAPES.map((x) => [x.id, x.label]), it.shape, 'Formato', (v) => { it.shape = v as Shape; changed(); }),
+          );
+          li.append(opts);
+          const row = h('div', 'mt-1.5 flex flex-wrap items-center gap-1');
+          const mv = (to: number) => { const [x] = col.items.splice(i, 1); col.items.splice(to, 0, x!); changed(); };
+          row.append(
+            iconBtn('↑', 'Subir', () => mv(i - 1), i === 0),
+            iconBtn('↓', 'Descer', () => mv(i + 1), i === col.items.length - 1),
+            sel('rounded-lg border border-line bg-bg-2 px-1.5 py-1 text-[11px]', [['', 'Mover para…'], ...[0, 1, 2].filter((c) => c !== ci).map((c) => [String(c), `Coluna ${c + 1}`] as [string, string])], '', 'Mover para outra coluna', (v) => {
+              if (v === '') return;
+              const dest = car.columns[Number(v)]!;
+              if (dest.items.length >= MAX_PER_COLUMN) return toast(`A coluna ${Number(v) + 1} já tem ${MAX_PER_COLUMN} fotos.`, 'error');
+              dest.items.push(col.items.splice(i, 1)[0]!);
+              changed();
+            }),
+            iconBtn('✕', 'Tirar do carrossel', () => { col.items.splice(i, 1); changed(); }),
+          );
+          li.append(row);
+          list.append(li);
+        });
+        if (!col.items.length) list.append(h('li', 'text-xs text-amber-200', 'Coluna vazia: no site ela recebe fotos automaticamente.'));
+        box.append(list);
+
+        // Adicionar foto do portfólio (as já nesta coluna não aparecem).
+        const free = pool.filter((p) => !col.items.some((x) => x.file === p.file));
+        if (col.items.length < MAX_PER_COLUMN && free.length)
+          box.append(
+            sel(`${small} mt-3`, [['', '+ Adicionar foto do portfólio…'], ...free.map((p) => [p.file, `${p.caption || p.file.split('/')[1]} (${folderLabel(p.file)})`] as [string, string])], '', `Adicionar foto à coluna ${ci + 1}`, (v) => {
+              if (!v) return;
+              col.items.push({ file: v, position: '50% 50%', label: '', shape: 'auto' });
+              changed();
+            }),
+          );
         return box;
       }),
     );
-  };
+    renderPreview();
+  }
+
+  /** Prévia ao vivo: o mesmo desenho do site (3 colunas, loop duplicado, degradês). */
+  function renderPreview() {
+    const pv = $('[data-car-preview]');
+    pv.toggleAttribute('data-off', !car.enabled);
+    const grid = h('div', 'grid h-full grid-cols-3 gap-2');
+    car.columns.forEach((col) => {
+      const wrap = h('div', 'relative h-full overflow-hidden');
+      const track = h('div', 'car-track');
+      track.dataset.dir = col.direction;
+      track.style.setProperty('--dur', `${col.duration}s`);
+      const list = fillColumn(col.items, (x) => ratioOf(x.file, x.shape), 5);
+      for (let copy = 0; copy < 2; copy++)
+        for (const it of list) {
+          const cell = h('div', 'pb-2');
+          const frame = h('div', 'relative overflow-hidden rounded-xl border border-line bg-bg-2');
+          frame.style.aspectRatio = `1 / ${ratioOf(it.file, it.shape)}`;
+          const img = document.createElement('img');
+          img.src = srcOf(it.file);
+          img.alt = '';
+          img.className = 'h-full w-full object-cover';
+          img.style.objectPosition = it.position;
+          frame.append(img);
+          const text = itemLabel(it);
+          if (car.showLabels && text) frame.append(h('span', 'absolute bottom-1.5 left-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[8px] font-semibold tracking-widest text-white uppercase', text));
+          cell.append(frame);
+          track.append(cell);
+        }
+      wrap.append(track);
+      grid.append(wrap);
+    });
+    pv.replaceChildren(
+      grid,
+      h('div', 'pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-bg to-transparent'),
+      h('div', 'pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-bg to-transparent'),
+    );
+  }
+
+  $('[data-car-enabled]').addEventListener('change', (e) => { car.enabled = (e.target as HTMLInputElement).checked; changed(); });
+  $('[data-car-labels]').addEventListener('change', (e) => { car.showLabels = (e.target as HTMLInputElement).checked; changed(); });
+  $('[data-car-reset]').addEventListener('click', () => {
+    if (!confirm('Restaurar o padrão do carrossel? As fotos do portfólio são distribuídas nas 3 colunas, com sentidos e velocidades originais.')) return;
+    car = defaultCarousel(visible().map((i) => i.file));
+    changed();
+  });
 
   // ───────── Envio de fotos (reduz e converte no navegador) ─────────
   const toJpeg = async (file: File): Promise<{ base64: string; preview: string }> => {
@@ -275,6 +439,7 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
         ...extra.map((f) => ({ file: f, caption: '', hidden: false, isNew: false, deleted: false })),
       ];
       hero = (data.data.hero as Hero[]).map((x) => ({ file: x.file, label: x.label, position: x.position ?? '50% 50%' }));
+      car = effectiveCarousel(data.data.carousel, items.filter((i) => !i.hidden).map((i) => i.file));
       snapshot = state();
       render();
       $('[data-editor]').hidden = false;
@@ -310,6 +475,7 @@ const field = 'mt-1.5 w-full rounded-xl border border-line bg-bg px-4 py-2.5 tex
           data: {
             photos: items.filter((i) => !i.deleted).map((i) => ({ file: i.file, caption: i.caption.trim(), ...(i.hidden ? { hidden: true } : {}) })),
             hero,
+            carousel: car,
           },
           uploads,
           deletes: items.filter((i) => i.deleted && !i.isNew).map((i) => i.file),
