@@ -56,6 +56,10 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
           </select>
         </label>
         <p data-ev-info class="rounded-xl border border-line bg-bg-2 px-3 py-2 text-xs text-muted" hidden></p>
+        <div data-ext-edit-box hidden class="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span>Evento de outra plataforma: nome, link, capa e endereço se editam no cadastro.</span>
+          <button type="button" data-ext-edit-featured class="btn btn-outline min-h-9 px-3 text-xs">Editar nome do evento</button>
+        </div>
 
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">
@@ -99,7 +103,16 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
         <div data-ext-form class="space-y-3 rounded-2xl border border-line bg-bg-2 p-4">
           <p data-ext-form-title class="font-semibold">Cadastrar evento</p>
           <div class="grid gap-3 sm:grid-cols-2">
-            <label class="block text-sm sm:col-span-2"><span class="font-medium">Nome do evento</span><input name="x_name" maxlength="120" class={field} placeholder="Ex.: Corrida Manaus Run" /></label>
+            <label class="block text-sm sm:col-span-2"><span class="font-medium">Nome do evento</span><input name="x_name" maxlength="120" class={field} placeholder="Ex.: Inauguração Arena Jungle" />
+              <span class="mt-1 block text-xs text-muted">É o nome que aparece no cartão, na página do evento e no QR Code. O link da Fotto/Banlek vai no campo "Link da galeria".</span>
+            </label>
+            <label class="block text-sm sm:col-span-2"><span class="font-medium">Endereço da página <span class="text-muted">(link permanente)</span></span>
+              <span class="mt-1 flex items-center rounded-xl border border-line bg-bg focus-within:border-brand">
+                <span class="pl-3 text-sm text-muted">/eventos/</span>
+                <input name="x_slug" maxlength="60" class="w-full bg-transparent px-1 py-2.5 text-sm text-ink focus:outline-none" placeholder="criado a partir do nome" />
+              </span>
+              <span class="mt-1 block text-xs text-muted">Vazio = criado a partir do nome. Evite mudar depois de divulgar: o link antigo para de funcionar.</span>
+            </label>
             <label class="block text-sm"><span class="font-medium">Data</span><input name="x_date" type="date" class={field} /></label>
             <label class="block text-sm"><span class="font-medium">Local <span class="text-muted">(opcional)</span></span><input name="x_location" maxlength="160" class={field} /></label>
             <label class="block text-sm"><span class="font-medium">Plataforma</span>
@@ -254,7 +267,7 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
   /** Fotos escolhidas para o carrossel, na ordem do toque. */
   let picked: string[] = [];
   import { publicState, type EventRecord } from '@/lib/events';
-  import { externalCoverUrl, externalState, platformLabel, type ExternalEvent } from '@/lib/external-events';
+  import { externalCoverUrl, externalState, looksLikeUrl, platformLabel, type ExternalEvent } from '@/lib/external-events';
   import { coverJpeg } from '@/lib/cover-image';
   /** Capa escolhida no formulário (enviada ao salvar). */
   let coverFile: File | null = null;
@@ -316,6 +329,7 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
     const x = selectedExt();
     // Info do evento escolhido + link permanente.
     const info = $('[data-ev-info]');
+    $('[data-ext-edit-box]').hidden = !x;
     info.hidden = !e && !x;
     $('[data-link-box]').hidden = !e && !x;
     if (x) {
@@ -542,6 +556,7 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
   function resetExtForm(x?: ExternalEvent) {
     editing = x?.id ?? '';
     xf('name').value = x?.name ?? '';
+    xf('slug').value = x?.slug ?? '';
     xf('date').value = x?.date ?? '';
     xf('location').value = x?.location ?? '';
     f<HTMLSelectElement>('x_platform').value = x?.platform ?? 'fotto';
@@ -654,13 +669,32 @@ const toggle = 'mt-0.5 size-5 shrink-0 accent-[var(--color-brand)]';
   $('[data-ext]').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault();
   });
+  $('[data-ext-edit-featured]').addEventListener('click', () => {
+    const x = selectedExt();
+    if (!x) return;
+    resetExtForm(x);
+    $('[data-ext-form]').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => { xf('name').focus(); xf('name').select(); }, 400);
+  });
   $('[data-ext-cancel]').addEventListener('click', () => resetExtForm());
+  // Colou o link no campo do nome: move para "Link da galeria" e pede o nome.
+  xf('name').addEventListener('change', () => {
+    const v = xf('name').value.trim();
+    if (!looksLikeUrl(v)) return;
+    if (!xf('url').value.trim()) xf('url').value = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+    xf('name').value = '';
+    xf('name').focus();
+    toast('Isso é o link da galeria: coloquei no campo certo. Agora escreva o nome do evento.');
+  });
   $('[data-ext-save]').addEventListener('click', async () => {
     const body = {
       name: xf('name').value, date: xf('date').value, location: xf('location').value, platform: f<HTMLSelectElement>('x_platform').value,
       platform_name: xf('platform_name').value, url: xf('url').value, publish_at: xf('publish_at').value, listed: xf('listed').checked,
-      ...(editing ? { slug: externals.find((y) => y.id === editing)?.slug } : {}),
+      slug: xf('slug').value.trim(),
     };
+    const before = externals.find((y) => y.id === editing);
+    if (before && body.slug && body.slug !== before.slug && !confirm(`Mudar o endereço de /eventos/${before.slug} para /eventos/${body.slug}? O link antigo (e QR Codes impressos com ele) deixa de funcionar.`)) return;
+    if (before && !body.slug) body.slug = before.slug;
     const btn = $<HTMLButtonElement>('[data-ext-save]');
     btn.disabled = true;
     try {

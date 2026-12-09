@@ -39,3 +39,15 @@ test('cartão aceita evento de outra plataforma como destaque', () => {
   assert.ok(parseCartao({ featured: { active: true, event_id: 'ext_abc123' } }, defaultCartao()).ok);
   assert.equal(parseCartao({ featured: { active: true, event_id: 'foo_abc123' } }, defaultCartao()).ok, false);
 });
+
+test('nome não pode ser um link; endereço da página pode ser escolhido', async () => {
+  const { looksLikeUrl } = await import('../src/lib/external-events.ts');
+  for (const u of ['https://www.fotto.com.br/inauguracao-arena-jungle/e/504639', 'www.fotto.com.br/x', 'fotto.com.br/evento/1']) assert.ok(looksLikeUrl(u), u);
+  for (const n of ['Inauguração Arena Jungle', 'Corrida 10 km', 'Arena 3.0']) assert.ok(!looksLikeUrl(n), n);
+  const bad = parseExternal({ name: 'https://www.fotto.com.br/inauguracao-arena-jungle/e/504639', date: '2026-12-05' });
+  assert.ok(!bad.ok && /nome do evento/.test(bad.error));
+  const ok = parseExternal({ name: 'Inauguração Arena Jungle', date: '2026-12-05', slug: 'Arena Jungle' });
+  assert.ok(ok.ok && ok.value.slug === 'arena-jungle');
+  const auto = parseExternal({ name: 'Inauguração Arena Jungle', date: '2026-12-05' });
+  assert.ok(auto.ok && auto.value.slug === 'inauguracao-arena-jungle-05-12');
+});

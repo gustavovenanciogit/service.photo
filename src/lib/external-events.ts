@@ -57,11 +57,16 @@ export function safeHttps(v: unknown) {
   }
 }
 
+/** Parece um endereço de site ("https://…", "www.…", "fotto.com.br/…")? */
+export const looksLikeUrl = (s: string) => /^(https?:\/\/|www\.)/i.test(s.trim()) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(s.trim());
+
 /** Valida o formulário do painel. publish_at vem no horário de Manaus ("2026-12-10T18:00") ou vazio. */
 export function parseExternal(input: unknown): Result<ExternalInput> {
   const o = (input ?? {}) as Record<string, unknown>;
   const name = str(o.name, 120);
   if (!name) return { ok: false, error: 'Informe o nome do evento.' };
+  // O nome aparece no cartão e na página: não pode ser um endereço (o link vai em "Link da galeria").
+  if (looksLikeUrl(name)) return { ok: false, error: 'No nome, escreva o nome do evento (ex.: Inauguração Arena Jungle). O link vai no campo "Link da galeria".' };
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(o.date ?? '')) ? String(o.date) : '';
   if (!date) return { ok: false, error: 'Informe a data do evento.' };
   const platform = (PLATFORMS.some((p) => p.id === o.platform) ? o.platform : 'outra') as PlatformId;
