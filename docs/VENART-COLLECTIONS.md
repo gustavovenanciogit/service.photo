@@ -10,8 +10,9 @@ Plataforma de álbuns digitais da Venart: criar, guardar e apresentar cada traba
 
 1. **Site independente**, sem ligação com o site atual da Venart: código, endereço, login, clientes, banco e arquivos próprios.
 2. **React + TypeScript em todo o site**, com servidor, banco e arquivos na Cloudflare (Workers, D1 e R2). Cerca de R$ 95/mês com 50 mil fotos, contra cerca de R$ 464/mês com Vercel + Supabase.
-3. **Foco em álbuns personalizados para clientes.** Sem loja, agenda, propostas ou tabela de preços.
-4. **Entrega em 8 fases**, cada uma utilizável e testada antes da próxima.
+3. **Celular em primeiro lugar**, como aplicativo instalável (PWA). O cliente chega pelo WhatsApp; computador e tablet vêm depois.
+4. **Foco em álbuns personalizados para clientes.** Sem loja, agenda, propostas ou tabela de preços.
+5. **Entrega em 8 fases.** O álbum no celular vem antes do editor visual.
 
 ---
 
@@ -77,6 +78,67 @@ Navegador do fotógrafo                    Navegador do cliente
 
 ---
 
+## Celular e PWA
+
+### Como o cliente chega e o que ele vê
+
+1. **Link no WhatsApp:** abre direto na capa, sem exigir instalação nem cadastro.
+2. **Depois da primeira visita ao álbum:** convite discreto para guardar na tela inicial, com as instruções certas para o aparelho.
+3. **Aplicativo instalado:** abre em **Meus Álbuns**, sem a barra do navegador, com ícone e tela de abertura da Venart.
+
+### Limites do iPhone que definem o projeto
+
+| Limite | Como resolvemos |
+|---|---|
+| O app instalado **não compartilha o login com o Safari** | Na instalação, o cliente recebe um código curto para entrar uma vez no app |
+| Links do WhatsApp podem abrir no Safari, e não no app instalado | O álbum funciona completo nos dois lugares; nada depende da instalação |
+| Não há botão de instalar no iPhone | Guia ilustrado: Compartilhar, Adicionar à Tela de Início |
+| Um site **não grava sozinho no app Fotos** | Abrimos o menu de compartilhar do iPhone. Há relatos de versões do iOS sem "Salvar imagem" nesse menu; nesse caso, o caminho é tocar e segurar a foto, ou salvar em Arquivos |
+| Tela cheia para fotos é limitada no Safari do iPhone, e o site não trava a rotação | O visual ocupa todo o espaço disponível; no app instalado a barra some. A tela acompanha a rotação |
+| Trocas suaves de música exigem um sistema de áudio que o modo silencioso pode calar | Pedimos ao sistema o modo de reprodução de mídia; precisa ser confirmado em aparelhos reais |
+| No Safari, dados de sites sem uso por 7 dias podem ser apagados | Salvar offline é oferecido como recurso do app instalado, que tem contagem própria, e nunca como cópia permanente |
+
+No **Android** com Chrome, a instalação tem botão próprio e o download vai direto para o aparelho.
+
+### Offline
+
+- O cliente escolhe quais álbuns salvar e vê antes quanto vão ocupar.
+- Guarda as versões web, não os originais. Um álbum de 248 fotos deve ocupar de **60 a 175 MB**, conforme a qualidade (estimativa a confirmar com fotos reais).
+- Cada álbum mostra seu estado: só online, salvando, disponível offline, incompleto ou atualização disponível.
+- Aviso fixo na tela: *"O sistema do celular pode remover estes arquivos. Para guardar de vez, baixe as fotos."*
+- **Prazo e revogação:** o app verifica a permissão quando há internet e apaga o álbum vencido. Sem internet, ele respeita a data de validade salva, mas uma revogação feita por você só chega quando o aparelho reconectar.
+
+### Downloads
+
+| Modalidade | Como funciona |
+|---|---|
+| Foto individual | Original ou versão para redes sociais |
+| Favoritas | No celular, em pequenos grupos pelo menu de compartilhar; ou em ZIP |
+| Álbum completo | ZIP em partes de até 2 GB, com o tamanho informado antes. Recomendado no Wi-Fi |
+| PDF | Montado no seu computador ao publicar e guardado pronto |
+| MP4 cinematográfico | Gerado no seu computador, pelo Chrome, em 1080p vertical ou horizontal, com a trilha do álbum |
+| Offline no app | Conforme a seção acima |
+
+**Por que PDF e MP4 saem do seu computador:** criar vídeo no celular do cliente gastaria bateria e travaria em aparelhos intermediários, e o servidor escolhido não processa vídeo. Gerar uma vez, na publicação, não tem custo por vídeo. A **licença da música precisa permitir** a distribuição dentro de um vídeo, não só tocar no site.
+
+### Desempenho e consumo
+
+| Modo | Fotos | Pré-carregamento |
+|---|---|---|
+| Econômico | Até 1280 px | Só a próxima |
+| Automático (padrão) | Conforme a tela | As 2 próximas e a anterior |
+| Máximo | Até 2560 px | As 3 próximas |
+
+O modo automático passa a econômico quando o aparelho informa economia de dados. O iPhone não dá essa informação ao site, então lá a escolha é manual.
+
+**Metas em celular intermediário no 4G:** capa visível em até 2,5 s, resposta ao toque em até 200 ms e rolagem sem travar com 2.000 fotos.
+
+### Testes em aparelhos reais
+
+Este ambiente só simula o Chrome em tamanho de celular. **iPhone e Android reais dependem de você**, com um roteiro curto por fase: música com o modo silencioso ligado, gestos, rotação, ligação no meio do álbum, download, modo avião e volta da internet. Mínimo: um iPhone e um Android intermediário.
+
+---
+
 ## 2. Estrutura de páginas
 
 ### Fotógrafo: `/estudio`
@@ -103,6 +165,8 @@ Navegador do fotógrafo                    Navegador do cliente
 | `/album/ana-e-pedro/fotos` | Todas as fotos, favoritas e downloads |
 | `/album/ana-e-pedro/selecao` | Escolha das fotos, contador do pacote e confirmação |
 | `/convite/<código>` | Entrada individual por convite |
+| `/meus-albuns` | Tela inicial do app: álbuns recebidos, favoritos, estado offline |
+| `/meus-albuns/aparelho` | Espaço usado, remover álbuns salvos, qualidade das fotos |
 
 O álbum fica fora do Google. Um álbum privado não revela nome nem capa antes da senha, nem na prévia do link no WhatsApp.
 
@@ -121,8 +185,9 @@ Banco novo e exclusivo, começando vazio.
 | Mídia | `media`, `uploads` | Arquivo, dimensões, data da foto, assinatura do conteúdo, versões prontas, partes já enviadas |
 | Álbum | `albums`, `album_media`, `album_revisions` | Endereço, permissões, prazo, tema, ordem das fotos, documento de blocos e histórico |
 | Criação | `album_templates`, `tracks` | Modelos; músicas com origem e licença |
-| Acesso do cliente | `album_invites`, `album_sessions` | Convites individuais, validade e revogação |
-| Interação | `favorites`, `selections`, `selection_items`, `comments` | Favoritas, seleção confirmada, pedidos de alteração |
+| Acesso do cliente | `client_accounts`, `client_sessions`, `login_codes`, `album_invites`, `album_sessions` | Conta sem senha, códigos de entrada, convites, validade e revogação |
+| Exportações | `album_exports` | PDF, MP4 e ZIP prontos, tamanho e versão do álbum |
+| Interação | `album_favorites`, `favorites`, `selections`, `selection_items`, `comments` | Favoritas, seleção confirmada, pedidos de alteração |
 | Medição | `album_stats_daily`, `album_activity` | Totais por dia e atividades relevantes, sem endereço IP |
 
 Relações principais:
@@ -145,7 +210,7 @@ albums  1──N album_invites    albums 1──N selections 1──N selection_
 2. Cria o álbum e escolhe um template.
 3. Arrasta a pasta exportada do Lightroom. Pode começar a editar enquanto o envio continua.
 4. Monta a história: capa, capítulos, fotos, textos e música. Tudo é salvo sozinho.
-5. Confere a prévia em computador, tablet e celular.
+5. Confere a prévia em iPhone, Android, celular na horizontal, iPad, tablet Android e computador.
 6. Define endereço, senha ou convite, prazo e permissões.
 7. Publica e copia a mensagem pronta para o WhatsApp.
 8. Acompanha acessos, seleção e downloads. Marca a entrega como concluída.
@@ -154,7 +219,7 @@ albums  1──N album_invites    albums 1──N selections 1──N selection_
 
 ### Como o editor organiza os blocos
 
-Os blocos usam uma **grade de 12 colunas**, com arrastar, redimensionar, sobrepor e margens. Não é uma tela livre como o Photoshop: posição livre em pixels quebraria no celular, onde a maioria dos clientes deve abrir. Cada bloco aceita ajuste próprio para tablet e celular.
+Os blocos usam uma **grade de 12 colunas**, com arrastar, redimensionar, sobrepor e margens. Não é uma tela livre como o Photoshop: posição livre em pixels quebraria no celular, onde a maioria dos clientes deve abrir. **O celular vertical é a base do editor.** Celular na horizontal, tablet e computador herdam dele, e cada um aceita ajuste próprio de enquadramento, tipografia, posição e visibilidade. iPhone e Android dividem o mesmo ajuste, porque a diferença entre eles é de moldura e áreas seguras; a prévia mostra os dois.
 
 A **capa terá enquadramento separado** para computador e celular. Na demonstração, uma foto vertical em tela larga cortava a cabeça das pessoas sem esse ajuste.
 
@@ -175,18 +240,20 @@ Sempre disponíveis: pausar a música, pular a abertura, usar só o teclado e re
 
 ## 6. Identidade visual
 
-**Princípio:** a fotografia é a cor da página. A interface fica em preto, branco e um verde contido.
+**Base:** a tela "Meus álbuns" enviada por Gustavo em 29/12/2026.
 
-| Elemento | Proposta |
+| Elemento | Definição |
 |---|---|
-| Títulos | **Bodoni Moda**, contraste alto de capa de revista |
-| Textos | **Hanken Grotesk**, neutra e legível no celular |
-| Sports | **Barlow Condensed**, fonte de impacto, de leitura rápida |
-| Escuro | `#0B100D`, preto esverdeado |
-| Claro | `#FFFFFF` |
-| Marca | `#8BE07A` no painel e no Sports; `#076943` em detalhes |
-| Formas | Cantos retos, linhas finas, sem caixas ao redor das fotos |
-| Movimento | 1 a 1,6 s, desaceleração suave, uma ideia por tela |
+| Fundo da biblioteca e do estúdio | Marfim `#F7F3EB` |
+| Barras, botões e álbum | Verde profundo `#071A12` |
+| Destaque | Verde claro `#A5DC6C`, só em estado ativo e detalhes |
+| Títulos | **Source Serif 4**, serifada forte |
+| Textos | **Hanken Grotesk** |
+| Navegação no celular | Barra inferior fixa: Início, Álbuns, Clientes e Mais no estúdio; Álbuns e Favoritos para o cliente |
+| Cartões | Capa grande, cantos suaves, duas ações |
+| Movimento | 1 a 1,6 s, desaceleração suave |
+
+O logotipo da demonstração é provisório. Envie o arquivo oficial em SVG ou PNG.
 
 | Template | Fundo | Composição |
 |---|---|---|
@@ -231,16 +298,16 @@ Uma fase só termina com dados persistidos de verdade e testes de segurança, de
 
 | Fase | Entrega | Pronta quando |
 |---|---|---|
-| **1. Base e clientes** | Site novo no ar, login com segundo fator, registro de atividades, clientes, contratos em PDF | Você entra com o segundo fator e abre o contrato de um cliente; sem login, ninguém abre |
-| **2. Armazenamento** | Biblioteca de mídias, envio em partes com retomada, duplicadas, versões web, busca, painel de uso | 2.000 fotos enviadas com uma interrupção no meio, sem perda nem repetição |
-| **3. Álbuns** | Criar, organizar, ordenar, duplicar, capa e status | Um álbum com 2.000 fotos é reorganizado sem travar |
-| **4. Editor visual** | Todos os blocos, propriedades, prévia nos 3 aparelhos, salvamento, histórico, 8 templates e os seus | Um álbum real é montado do início ao fim e volta a uma versão anterior |
-| **5. Publicação privada** | Endereço próprio, senha, convites, prazo, links temporários, visualização das fotos | Os testes de invasão falham em todos os caminhos previstos |
-| **6. Experiência audiovisual** | Abertura, revelações, parallax, apresentação automática, música por capítulo | Fluida em um celular intermediário, no 4G, com música no iPhone e no Android |
-| **7. Interação e entrega** | Favoritas, seleção com limite, comentários, downloads, ZIP em partes, marca d'água, exportação para o Lightroom | Um cliente real seleciona, confirma e baixa sem ajuda |
+| **1. Base e clientes** | Site novo no ar, visual do estúdio no celular, login com segundo fator, registro de atividades, clientes, contratos em PDF | Você entra com o segundo fator e abre um contrato pelo celular; sem login, ninguém abre |
+| **2. Fotos** | Biblioteca, envio em partes com retomada, duplicadas, versões para cada tela, busca, uso do espaço | 2.000 fotos enviadas com uma interrupção no meio, sem perda nem repetição |
+| **3. Álbum no celular** | Criar e publicar álbum com capítulos e modelo pronto; link, senha, convite e prazo; capa, revelações, gestos, zoom, música, apresentação; download individual | Um cliente abre pelo WhatsApp e percorre o álbum no iPhone e no Android; os testes de invasão falham |
+| **4. Editor visual** | Todos os blocos, ajuste por tela, 6 prévias, salvamento, histórico, 8 templates e os seus | Um álbum real é montado do início ao fim e volta a uma versão anterior |
+| **5. Aplicativo do cliente** | Instalação, conta do cliente, Meus Álbuns, offline, gestão do espaço, economia de dados | Um álbum salvo abre em modo avião nos dois sistemas e some ao ser removido |
+| **6. Downloads** | Favoritas, ZIP em partes, PDF, MP4 cinematográfico, tamanhos estimados | Cada modalidade é salva e aberta fora da plataforma nos dois sistemas |
+| **7. Seleção** | Seleção com limite, comentários, marca d'água, exportação para o Lightroom | Um cliente real seleciona e confirma sem ajuda |
 | **8. Operação** | Estatísticas, retenção e exclusão, cópia de segurança com teste de restauração, avisos por e-mail | Uma restauração completa é feita e um cliente é excluído sem deixar arquivos |
 
-**Primeiro uso com cliente:** ao fim da fase 5 já dá para entregar um álbum privado para ver as fotos. O download chega na fase 7. Se você precisar dele antes, trazemos o download individual para a fase 5.
+**Primeiro uso com cliente:** ao fim da fase 3 já dá para entregar um álbum real, com download individual das fotos.
 
 ### Segurança e LGPD
 
@@ -257,7 +324,7 @@ Uma fase só termina com dados persistidos de verdade e testes de segurança, de
 
 | Recurso | O que já fica pronto |
 |---|---|
-| Aplicativos iOS e Android | Regras no servidor, acessadas por API; álbum independente da tela |
+| Aplicativos iOS e Android | Regras no servidor, acessadas por API; álbum independente da tela. **Capacitor é o primeiro passo indicado:** reaproveita a interface em React e acrescenta armazenamento mais estável e gravação no app Fotos. React Native só se a fluidez não bastar, porque exige refazer as telas |
 | Photoart | API com chave própria para criar álbum, enviar fotos e ler a seleção |
 | Vendas e cupons | Fotos e seleções têm código próprio, prontos para virar itens de um pedido |
 | Reconhecimento facial | Dados de rosto ficariam em tabela separada e apagável; exige autorização por álbum |
@@ -270,7 +337,10 @@ Uma fase só termina com dados persistidos de verdade e testes de segurança, de
 - [x] **Independência:** site à parte, sem ligação com o atual (29/12/2026).
 - [ ] **Repositório:** criar `venart-collections`, privado.
 - [ ] **Tecnologia:** React + Cloudflare, como recomendado?
-- [ ] **Domínio:** qual endereço? Exemplos: `venartcollections.com.br`, `collections.venart.com.br` ou `venart.com.br/album/...`. Este último ocupa o domínio principal da marca. Não verifiquei a disponibilidade. Dá para começar com um endereço provisório, mas os e-mails automáticos dependem do domínio.
-- [ ] **Estilo:** qual direção da demonstração representa melhor a marca?
+- [ ] **Domínio:** qual endereço? Exemplos: `venartcollections.com.br`, `collections.venart.com.br` ou `venart.com.br/album/...`. Este último ocupa o domínio principal da marca. Não verifiquei a disponibilidade. Dá para começar com um endereço provisório, mas defina antes da fase 5: trocar de domínio depois obriga os clientes a reinstalar o app e salvar os álbuns de novo.
+- [x] **Estilo:** definido pela tela enviada em 29/12/2026.
+- [ ] **Logotipo:** arquivo oficial do Venart Collections.
+- [ ] **Aparelhos de teste:** quais modelos de iPhone e Android você tem?
+- [ ] **Entrada do cliente no app:** código por e-mail (depende do domínio) ou enviado por você no WhatsApp?
 - [ ] **Guarda:** por quanto tempo os originais ficam disponíveis depois da entrega? *Sugestão: 12 meses, com aviso antes de apagar.*
 - [ ] **Exportação:** qual o tamanho médio dos seus JPEGs? Os custos supõem 15 MB.
