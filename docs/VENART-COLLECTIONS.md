@@ -2,7 +2,7 @@
 
 Plataforma de álbuns digitais da Venart: criar, guardar e apresentar cada trabalho como uma história.
 
-**Situação (29/12/2026):** proposta aguardando aprovação. Nenhuma função foi implementada ainda.
+**Situação (29/12/2026):** aprovada. Fase 1 autorizada; aguarda a criação do repositório próprio.
 
 > Este arquivo está aqui só durante o planejamento. Ele muda para o repositório próprio do Venart Collections assim que for criado.
 
@@ -10,7 +10,7 @@ Plataforma de álbuns digitais da Venart: criar, guardar e apresentar cada traba
 
 1. **Site independente**, sem ligação com o site atual da Venart: código, endereço, login, clientes, banco e arquivos próprios.
 2. **React + TypeScript em todo o site**, com servidor, banco e arquivos na Cloudflare (Workers, D1 e R2). Cerca de R$ 95/mês com 50 mil fotos, contra cerca de R$ 464/mês com Vercel + Supabase.
-3. **Celular em primeiro lugar**, como aplicativo instalável (PWA). O cliente chega pelo WhatsApp; computador e tablet vêm depois.
+3. **Celular em primeiro lugar, sem instalar nada.** O cliente toca no link do WhatsApp e o álbum abre no navegador, com visual e gestos de aplicativo.
 4. **Foco em álbuns personalizados para clientes.** Sem loja, agenda, propostas ou tabela de preços.
 5. **Entrega em 8 fases.** O álbum no celular vem antes do editor visual.
 
@@ -78,27 +78,26 @@ Navegador do fotógrafo                    Navegador do cliente
 
 ---
 
-## Celular e PWA
+## Celular, sem instalação
+
+> **Regra do projeto:** o cliente nunca precisa instalar um aplicativo, e a plataforma não mostra convites para isso. Todas as funções, inclusive offline e downloads, funcionam no navegador.
 
 ### Como o cliente chega e o que ele vê
 
-1. **Link no WhatsApp:** abre direto na capa, sem exigir instalação nem cadastro.
-2. **Depois da primeira visita ao álbum:** convite discreto para guardar na tela inicial, com as instruções certas para o aparelho.
-3. **Aplicativo instalado:** abre em **Meus Álbuns**, sem a barra do navegador, com ícone e tela de abertura da Venart.
+1. **Link no WhatsApp:** abre direto na capa do álbum.
+2. **Senha ou convite**, só se você ativar.
+3. **Meus Álbuns:** no mesmo navegador, reúne os trabalhos associados à conta do cliente.
 
 ### Limites do iPhone que definem o projeto
 
 | Limite | Como resolvemos |
 |---|---|
-| O app instalado **não compartilha o login com o Safari** | Na instalação, o cliente recebe um código curto para entrar uma vez no app |
-| Links do WhatsApp podem abrir no Safari, e não no app instalado | O álbum funciona completo nos dois lugares; nada depende da instalação |
-| Não há botão de instalar no iPhone | Guia ilustrado: Compartilhar, Adicionar à Tela de Início |
 | Um site **não grava sozinho no app Fotos** | Abrimos o menu de compartilhar do iPhone. Há relatos de versões do iOS sem "Salvar imagem" nesse menu; nesse caso, o caminho é tocar e segurar a foto, ou salvar em Arquivos |
-| Tela cheia para fotos é limitada no Safari do iPhone, e o site não trava a rotação | O visual ocupa todo o espaço disponível; no app instalado a barra some. A tela acompanha a rotação |
+| Tela cheia para fotos é limitada no Safari do iPhone, e o site não trava a rotação | O visual ocupa todo o espaço disponível; a barra do navegador pode continuar visível. A tela acompanha a rotação |
 | Trocas suaves de música exigem um sistema de áudio que o modo silencioso pode calar | Pedimos ao sistema o modo de reprodução de mídia; precisa ser confirmado em aparelhos reais |
-| No Safari, dados de sites sem uso por 7 dias podem ser apagados | Salvar offline é oferecido como recurso do app instalado, que tem contagem própria, e nunca como cópia permanente |
+| No Safari, dados de sites sem uso por 7 dias podem ser apagados | Salvar offline é apresentado como temporário, sempre ao lado da opção de baixar. Quem fica mais de uma semana sem abrir pode precisar salvar de novo |
 
-No **Android** com Chrome, a instalação tem botão próprio e o download vai direto para o aparelho.
+No **Android** com Chrome, o download vai direto para o aparelho.
 
 ### Offline
 
@@ -106,7 +105,7 @@ No **Android** com Chrome, a instalação tem botão próprio e o download vai d
 - Guarda as versões web, não os originais. Um álbum de 248 fotos deve ocupar de **60 a 175 MB**, conforme a qualidade (estimativa a confirmar com fotos reais).
 - Cada álbum mostra seu estado: só online, salvando, disponível offline, incompleto ou atualização disponível.
 - Aviso fixo na tela: *"O sistema do celular pode remover estes arquivos. Para guardar de vez, baixe as fotos."*
-- **Prazo e revogação:** o app verifica a permissão quando há internet e apaga o álbum vencido. Sem internet, ele respeita a data de validade salva, mas uma revogação feita por você só chega quando o aparelho reconectar.
+- **Prazo e revogação:** o site verifica a permissão quando há internet e apaga o álbum vencido. Sem internet, ele respeita a data de validade salva, mas uma revogação feita por você só chega quando o aparelho reconectar.
 
 ### Downloads
 
@@ -117,7 +116,7 @@ No **Android** com Chrome, a instalação tem botão próprio e o download vai d
 | Álbum completo | ZIP em partes de até 2 GB, com o tamanho informado antes. Recomendado no Wi-Fi |
 | PDF | Montado no seu computador ao publicar e guardado pronto |
 | MP4 cinematográfico | Gerado no seu computador, pelo Chrome, em 1080p vertical ou horizontal, com a trilha do álbum |
-| Offline no app | Conforme a seção acima |
+| Offline no navegador | Conforme a seção acima |
 
 **Por que PDF e MP4 saem do seu computador:** criar vídeo no celular do cliente gastaria bateria e travaria em aparelhos intermediários, e o servidor escolhido não processa vídeo. Gerar uma vez, na publicação, não tem custo por vídeo. A **licença da música precisa permitir** a distribuição dentro de um vídeo, não só tocar no site.
 
@@ -135,7 +134,7 @@ O modo automático passa a econômico quando o aparelho informa economia de dado
 
 ### Testes em aparelhos reais
 
-Este ambiente só simula o Chrome em tamanho de celular. **iPhone e Android reais dependem de você**, com um roteiro curto por fase: música com o modo silencioso ligado, gestos, rotação, ligação no meio do álbum, download, modo avião e volta da internet. Mínimo: um iPhone e um Android intermediário.
+Este ambiente só simula o Chrome em tamanho de celular. **Os testes reais dependem de você**, com um roteiro curto por fase: música com o modo silencioso ligado, gestos, rotação, ligação no meio do álbum, download, modo avião e volta da internet. Aparelhos disponíveis: **iPhone 16 Pro e iPad Pro M4**. Falta um **Android intermediário real**: até lá, simulo processador lento e 4G, o que ajuda, mas não substitui o aparelho.
 
 ---
 
@@ -165,7 +164,7 @@ Este ambiente só simula o Chrome em tamanho de celular. **iPhone e Android reai
 | `/album/ana-e-pedro/fotos` | Todas as fotos, favoritas e downloads |
 | `/album/ana-e-pedro/selecao` | Escolha das fotos, contador do pacote e confirmação |
 | `/convite/<código>` | Entrada individual por convite |
-| `/meus-albuns` | Tela inicial do app: álbuns recebidos, favoritos, estado offline |
+| `/meus-albuns` | Álbuns recebidos, favoritos, estado offline |
 | `/meus-albuns/aparelho` | Espaço usado, remover álbuns salvos, qualidade das fotos |
 
 O álbum fica fora do Google. Um álbum privado não revela nome nem capa antes da senha, nem na prévia do link no WhatsApp.
@@ -302,7 +301,7 @@ Uma fase só termina com dados persistidos de verdade e testes de segurança, de
 | **2. Fotos** | Biblioteca, envio em partes com retomada, duplicadas, versões para cada tela, busca, uso do espaço | 2.000 fotos enviadas com uma interrupção no meio, sem perda nem repetição |
 | **3. Álbum no celular** | Criar e publicar álbum com capítulos e modelo pronto; link, senha, convite e prazo; capa, revelações, gestos, zoom, música, apresentação; download individual | Um cliente abre pelo WhatsApp e percorre o álbum no iPhone e no Android; os testes de invasão falham |
 | **4. Editor visual** | Todos os blocos, ajuste por tela, 6 prévias, salvamento, histórico, 8 templates e os seus | Um álbum real é montado do início ao fim e volta a uma versão anterior |
-| **5. Aplicativo do cliente** | Instalação, conta do cliente, Meus Álbuns, offline, gestão do espaço, economia de dados | Um álbum salvo abre em modo avião nos dois sistemas e some ao ser removido |
+| **5. Área do cliente** | Conta do cliente, Meus Álbuns, offline, gestão do espaço, economia de dados | Um álbum salvo abre em modo avião, no navegador, nos dois sistemas e some ao ser removido |
 | **6. Downloads** | Favoritas, ZIP em partes, PDF, MP4 cinematográfico, tamanhos estimados | Cada modalidade é salva e aberta fora da plataforma nos dois sistemas |
 | **7. Seleção** | Seleção com limite, comentários, marca d'água, exportação para o Lightroom | Um cliente real seleciona e confirma sem ajuda |
 | **8. Operação** | Estatísticas, retenção e exclusão, cópia de segurança com teste de restauração, avisos por e-mail | Uma restauração completa é feita e um cliente é excluído sem deixar arquivos |
@@ -324,7 +323,7 @@ Uma fase só termina com dados persistidos de verdade e testes de segurança, de
 
 | Recurso | O que já fica pronto |
 |---|---|
-| Aplicativos iOS e Android | Regras no servidor, acessadas por API; álbum independente da tela. **Capacitor é o primeiro passo indicado:** reaproveita a interface em React e acrescenta armazenamento mais estável e gravação no app Fotos. React Native só se a fluidez não bastar, porque exige refazer as telas |
+| Aplicativos iOS e Android | Regras no servidor, acessadas por API; álbum independente da tela. Seriam sempre opcionais, nunca condição para ver um álbum. **Capacitor é o primeiro passo indicado:** reaproveita a interface em React e acrescenta armazenamento mais estável e gravação no app Fotos. React Native só se a fluidez não bastar, porque exige refazer as telas |
 | Photoart | API com chave própria para criar álbum, enviar fotos e ler a seleção |
 | Vendas e cupons | Fotos e seleções têm código próprio, prontos para virar itens de um pedido |
 | Reconhecimento facial | Dados de rosto ficariam em tabela separada e apagável; exige autorização por álbum |
@@ -335,12 +334,13 @@ Uma fase só termina com dados persistidos de verdade e testes de segurança, de
 ## Decisões pendentes
 
 - [x] **Independência:** site à parte, sem ligação com o atual (29/12/2026).
-- [ ] **Repositório:** criar `venart-collections`, privado.
-- [ ] **Tecnologia:** React + Cloudflare, como recomendado?
-- [ ] **Domínio:** qual endereço? Exemplos: `venartcollections.com.br`, `collections.venart.com.br` ou `venart.com.br/album/...`. Este último ocupa o domínio principal da marca. Não verifiquei a disponibilidade. Dá para começar com um endereço provisório, mas defina antes da fase 5: trocar de domínio depois obriga os clientes a reinstalar o app e salvar os álbuns de novo.
+- [x] **Repositório:** `venart-collections`, privado (autorizado).
+- [x] **Tecnologia:** React + Cloudflare.
+- [x] **Instalação:** nenhuma. O cliente acessa tudo pelo navegador.
+- [ ] **Domínio:** a definir. Começa com endereço provisório, em uma única configuração. Definir antes da fase 5: ao trocar de domínio, os álbuns salvos offline e os acessos ficam no endereço antigo.
 - [x] **Estilo:** definido pela tela enviada em 29/12/2026.
-- [ ] **Logotipo:** arquivo oficial do Venart Collections.
-- [ ] **Aparelhos de teste:** quais modelos de iPhone e Android você tem?
-- [ ] **Entrada do cliente no app:** código por e-mail (depende do domínio) ou enviado por você no WhatsApp?
+- [x] **Logotipo provisório:** marca VA com câmera, enviada em 29/12/2026. O oficial virá depois.
+- [ ] **Teste em Android intermediário real:** aparelho a definir.
+- [ ] **Entrada em Meus Álbuns:** código por e-mail (depende do domínio) ou enviado por você no WhatsApp?
 - [ ] **Guarda:** por quanto tempo os originais ficam disponíveis depois da entrega? *Sugestão: 12 meses, com aviso antes de apagar.*
 - [ ] **Exportação:** qual o tamanho médio dos seus JPEGs? Os custos supõem 15 MB.
