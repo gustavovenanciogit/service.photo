@@ -4,41 +4,43 @@ Plataforma de álbuns digitais da Venart: criar, guardar e apresentar cada traba
 
 **Situação (29/12/2026):** proposta aguardando aprovação. Nenhuma função foi implementada ainda.
 
+> Este arquivo está aqui só durante o planejamento. Ele muda para o repositório próprio do Venart Collections assim que for criado.
+
 ## Resumo da recomendação
 
-1. **Construir dentro deste projeto**, não em um sistema separado. O painel já tem login, clientes, agenda, entregas, envio de fotos em lote, marca d'água e armazenamento privado.
-2. **Manter a Cloudflare** (Workers, D1 e R2) em vez de Next.js + Supabase. Entrega o mesmo resultado por cerca de R$ 95/mês com 50 mil fotos, contra cerca de R$ 464/mês.
-3. **Usar React só onde faz diferença:** no editor visual e na experiência do álbum.
-4. **Entregar em 8 fases**, cada uma utilizável e testada antes da próxima.
+1. **Site independente**, sem ligação com o site atual da Venart: código, endereço, login, clientes, banco e arquivos próprios.
+2. **React + TypeScript em todo o site**, com servidor, banco e arquivos na Cloudflare (Workers, D1 e R2). Cerca de R$ 95/mês com 50 mil fotos, contra cerca de R$ 464/mês com Vercel + Supabase.
+3. **Foco em álbuns personalizados para clientes.** Sem loja, agenda, propostas ou tabela de preços.
+4. **Entrega em 8 fases**, cada uma utilizável e testada antes da próxima.
 
 ---
 
 ## 1. Arquitetura proposta
 
-### O que já existe e será aproveitado
+### O que significa ser independente
 
-| Já existe | Uso no Collections | O que falta |
-|---|---|---|
-| Login do painel (`worker/auth.ts`) | Mesmo acesso | Segundo fator, sessões revogáveis, registro de atividades |
-| Clientes, agenda e entregas | Cadastro único, sem digitar de novo | Contratos em PDF, vínculo com vários álbuns, dados do evento no cadastro |
-| Envio em lote dos eventos | Mesma ideia de fila, pausa e retomada | Hoje aceita JPG de até 25 MB e recomeça o arquivo do zero; precisa enviar em partes |
-| Marca d'água (`src/lib/watermark*.ts`) | Mesmo motor e modelos | Regras separadas para prévia e download |
-| Bucket R2 privado | Mesmo princípio | Bucket próprio para os álbuns, separado da loja |
-| ZIP no navegador (`src/lib/zip.ts`) | Seleções pequenas | ZIP gerado no servidor, em partes, para álbuns com milhares de fotos |
+| Item | No Venart Collections |
+|---|---|
+| Código | Repositório próprio e privado |
+| Publicação | Projeto próprio; atualizar ou derrubar um site não afeta o outro |
+| Endereço | Domínio próprio, ou subdomínio, à sua escolha |
+| Login | Usuário, senha e segundo fator próprios |
+| Clientes | Cadastro próprio, começando vazio; nada é copiado nem sincronizado |
+| Fotos e banco | Armazenamento e banco exclusivos |
 
-A **loja de fotos continua igual**. Evento é para vender ao público; álbum é para entregar a quem contratou.
+**Único ponto em comum possível:** a conta da Cloudflare. Usar a mesma mantém uma só mensalidade do plano Workers, com projetos separados dentro dela. Uma conta separada também funciona e custa mais US$ 5 por mês, se a atual já for paga.
 
 ### Análise das tecnologias sugeridas
 
 | Tecnologia | Decisão | Motivo |
 |---|---|---|
-| TypeScript, Tailwind CSS | **Usar** | Já são a base do projeto |
-| React | **Usar** no editor e no álbum | Arrastar e soltar, desfazer e prévia ao vivo pedem estado complexo |
+| React, TypeScript | **Usar** em todo o site | O editor pede estado complexo, e a prévia e o álbum publicado usam exatamente os mesmos componentes |
+| Tailwind CSS | **Usar** | Rápido para manter o visual consistente |
 | Framer Motion (hoje Motion) | **Usar** no álbum | Transições e parallax; as animações simples ficam em CSS |
 | S3 compatível | **Usar** (Cloudflare R2) | Não cobra pelo tráfego de download, que é o maior custo de quem entrega fotos |
 | CDN | **Usar** (Cloudflare) | Já incluída |
-| Next.js | **Não usar** | Exigiria reescrever o painel ou manter dois sistemas, sem ganho visível para o cliente |
-| PostgreSQL / Supabase | **Não usar agora** | Bom produto, mas seria outra mensalidade e outro banco de clientes. O D1 atende este volume |
+| Next.js | **Viável, mas não recomendo** | O forte dele é página pública otimizada para o Google, e aqui os álbuns são privados. React com Vite roda direto na Cloudflare, com menos peças para manter |
+| PostgreSQL / Supabase | **Viável, mas não recomendo agora** | Traz login e isolamento prontos, por mais US$ 25 (R$ 141) por mês. O D1 atende este volume sem essa mensalidade |
 
 **O que se perde sem o Supabase:** o PostgreSQL pode barrar no próprio banco a leitura de dados de outro cliente. No D1 essa barreira fica no servidor. Por isso todo acesso a álbum passará por **um único ponto de verificação**, com testes automáticos que tentam invadir álbuns alheios a cada alteração.
 
@@ -61,7 +63,7 @@ Navegador do fotógrafo                    Navegador do cliente
 ```
 
 - **Originais separados das versões web.** O original nunca é alterado nem usado na navegação.
-- **Versões web geradas no navegador, durante o envio**, como a loja já faz. Não tem custo por foto; em troca, a aba precisa ficar aberta.
+- **Versões web geradas no navegador, durante o envio**, sem depender de um servidor de imagens. Não tem custo por foto; em troca, a aba precisa ficar aberta.
 - **Envio em partes**, com retomada no ponto em que parou, mesmo depois de fechar o navegador (você seleciona a mesma pasta de novo). Partes incompletas expiram em 7 dias no R2.
 - **Duplicadas** identificadas pelo conteúdo do arquivo, não só pelo nome.
 - **Galerias grandes** em páginas, desenhando só o que está perto da tela.
@@ -77,12 +79,12 @@ Navegador do fotógrafo                    Navegador do cliente
 
 ## 2. Estrutura de páginas
 
-### Fotógrafo: `/painel/collections`
+### Fotógrafo: `/estudio`
 
 | Página | Conteúdo |
 |---|---|
 | Dashboard | Os 8 indicadores pedidos, entregas pendentes e atividade recente |
-| Clientes | Cadastro único do painel, ampliado: serviço, evento, contratos, álbuns, observações, status |
+| Clientes | Nome, e-mail, telefone, serviço, evento, contratos, álbuns, observações, status |
 | Contratos | PDFs, valor, pacote e limite de fotos contratado |
 | Álbuns | Lista por status: em desenvolvimento, publicado, expirado, arquivado |
 | Editor de álbuns | Blocos, propriedades, prévia por aparelho e histórico |
@@ -108,12 +110,14 @@ O álbum fica fora do Google. Um álbum privado não revela nome nem capa antes 
 
 ## 3. Modelo de banco de dados
 
-**Já existem e serão ampliadas:** `clients` (dados do serviço contratado) e `jobs` (vínculo com o álbum, para o status da entrega ficar num lugar só).
+Banco novo e exclusivo, começando vazio.
 
 | Grupo | Tabelas novas | Guarda |
 |---|---|---|
 | Acesso do fotógrafo | `admin_users`, `admin_sessions`, `audit_log` | Senha protegida, segundo fator, aparelhos conectados, quem fez o quê |
+| Clientes | `clients` | Contato, serviço, data do evento, observações internas, status da entrega |
 | Contratos | `contracts` | Cliente, PDF, serviço, valor, limite de fotos, datas |
+| Configurações | `settings`, `watermarks` | Marca, padrões e modelos de marca d'água |
 | Mídia | `media`, `uploads` | Arquivo, dimensões, data da foto, assinatura do conteúdo, versões prontas, partes já enviadas |
 | Álbum | `albums`, `album_media`, `album_revisions` | Endereço, permissões, prazo, tema, ordem das fotos, documento de blocos e histórico |
 | Criação | `album_templates`, `tracks` | Modelos; músicas com origem e licença |
@@ -137,14 +141,14 @@ albums  1──N album_invites    albums 1──N selections 1──N selection_
 
 ## 4. Fluxo do fotógrafo
 
-1. Cadastra o cliente ou usa um que já está no painel, e anexa o contrato.
+1. Cadastra o cliente e anexa o contrato.
 2. Cria o álbum e escolhe um template.
 3. Arrasta a pasta exportada do Lightroom. Pode começar a editar enquanto o envio continua.
 4. Monta a história: capa, capítulos, fotos, textos e música. Tudo é salvo sozinho.
 5. Confere a prévia em computador, tablet e celular.
 6. Define endereço, senha ou convite, prazo e permissões.
 7. Publica e copia a mensagem pronta para o WhatsApp.
-8. Acompanha acessos, seleção e downloads. A entrega vira "Entregue" no painel.
+8. Acompanha acessos, seleção e downloads. Marca a entrega como concluída.
 
 **Seleção para o Lightroom:** o painel exporta os nomes dos arquivos separados por vírgula, para colar no filtro de texto da Biblioteca (campo "Nome do arquivo", regra "Contém"), e também em CSV.
 
@@ -177,8 +181,8 @@ Sempre disponíveis: pausar a música, pular a abertura, usar só o teclado e re
 |---|---|
 | Títulos | **Bodoni Moda**, contraste alto de capa de revista |
 | Textos | **Hanken Grotesk**, neutra e legível no celular |
-| Sports | **Barlow Condensed**, a mesma do seu site atual |
-| Escuro | `#0B100D`, preto esverdeado próximo ao do site |
+| Sports | **Barlow Condensed**, fonte de impacto, de leitura rápida |
+| Escuro | `#0B100D`, preto esverdeado |
 | Claro | `#FFFFFF` |
 | Marca | `#8BE07A` no painel e no Sports; `#076943` em detalhes |
 | Formas | Cantos retos, linhas finas, sem caixas ao redor das fotos |
@@ -211,7 +215,7 @@ Sempre disponíveis: pausar a música, pular a abertura, usar só o teclado e re
 | D. Workers + Amazon S3 (EUA) | US$ 17,68 · R$ 100 | US$ 68,40 · R$ 386 | US$ 258,60 · R$ 1.459 |
 | *Opcional:* cópia de segurança dos originais no Backblaze B2 | + R$ 6 | + R$ 29 | + R$ 118 |
 
-- **A** inclui US$ 5 do plano Workers pago, cobrado uma vez por conta. Se você já o paga por causa da loja, desconte.
+- **A** inclui US$ 5 do plano Workers pago, cobrado uma vez por conta.
 - **B** mostra o piso, com todos os originais no armazenamento frio. Ele cobra US$ 0,01 por GB lido, então serve para álbuns que já esfriaram.
 - **D** usa preço dos EUA. São Paulo tende a ser mais caro; não consegui confirmar o valor.
 - **Fora da tabela:** operações do R2 (1 milhão de gravações e 10 milhões de leituras grátis por mês), domínio `.com.br` (cerca de R$ 40/ano) e e-mails (Resend, grátis até 3.000/mês e 100/dia).
@@ -227,7 +231,7 @@ Uma fase só termina com dados persistidos de verdade e testes de segurança, de
 
 | Fase | Entrega | Pronta quando |
 |---|---|---|
-| **1. Base e clientes** | Área Collections, segundo fator, registro de atividades, clientes ampliados, contratos em PDF | Você entra com o segundo fator e abre o contrato de um cliente; sem login, ninguém abre |
+| **1. Base e clientes** | Site novo no ar, login com segundo fator, registro de atividades, clientes, contratos em PDF | Você entra com o segundo fator e abre o contrato de um cliente; sem login, ninguém abre |
 | **2. Armazenamento** | Biblioteca de mídias, envio em partes com retomada, duplicadas, versões web, busca, painel de uso | 2.000 fotos enviadas com uma interrupção no meio, sem perda nem repetição |
 | **3. Álbuns** | Criar, organizar, ordenar, duplicar, capa e status | Um álbum com 2.000 fotos é reorganizado sem travar |
 | **4. Editor visual** | Todos os blocos, propriedades, prévia nos 3 aparelhos, salvamento, histórico, 8 templates e os seus | Um álbum real é montado do início ao fim e volta a uma versão anterior |
@@ -255,16 +259,18 @@ Uma fase só termina com dados persistidos de verdade e testes de segurança, de
 |---|---|
 | Aplicativos iOS e Android | Regras no servidor, acessadas por API; álbum independente da tela |
 | Photoart | API com chave própria para criar álbum, enviar fotos e ler a seleção |
-| Vendas e cupons | Loja, Mercado Pago e cupons já existem; o álbum passa a usá-los |
-| Reconhecimento facial | O motor da loja já existe; exige autorização própria por álbum |
+| Vendas e cupons | Fotos e seleções têm código próprio, prontos para virar itens de um pedido |
+| Reconhecimento facial | Dados de rosto ficariam em tabela separada e apagável; exige autorização por álbum |
 | Organização e criação com IA | Blocos em formato estruturado, que uma IA consegue propor e você edita |
 
 ---
 
 ## Decisões pendentes
 
-- [ ] **Arquitetura:** construir neste projeto, na Cloudflare?
-- [ ] **Domínio:** `venart.com.br` já é seu? O site ainda usa o endereço `workers.dev`. Os e-mails automáticos também dependem de domínio próprio.
+- [x] **Independência:** site à parte, sem ligação com o atual (29/12/2026).
+- [ ] **Repositório:** criar `venart-collections`, privado.
+- [ ] **Tecnologia:** React + Cloudflare, como recomendado?
+- [ ] **Domínio:** qual endereço? Exemplos: `venartcollections.com.br`, `collections.venart.com.br` ou `venart.com.br/album/...`. Este último ocupa o domínio principal da marca. Não verifiquei a disponibilidade. Dá para começar com um endereço provisório, mas os e-mails automáticos dependem do domínio.
 - [ ] **Estilo:** qual direção da demonstração representa melhor a marca?
 - [ ] **Guarda:** por quanto tempo os originais ficam disponíveis depois da entrega? *Sugestão: 12 meses, com aviso antes de apagar.*
 - [ ] **Exportação:** qual o tamanho médio dos seus JPEGs? Os custos supõem 15 MB.
